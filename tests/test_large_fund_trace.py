@@ -116,7 +116,22 @@ class LargeFundTraceTests(unittest.TestCase):
         self.assertIn('class="trace-map"', html)
         self.assertIn("createElementNS", html)
         self.assertNotIn("<table", html)
+        self.assertIn('<option value="time-desc">时间从新到旧</option>', html)
+        self.assertIn('<option value="time-asc">时间从旧到新</option>', html)
+        self.assertIn('<option value="destination">按去向名称</option>', html)
+        self.assertIn("function destinationKey(row)", html)
         self.assertLess(html.index('"amount":"12000.00"'), html.index('"amount":"11000.00"'))
+
+    def test_default_large_amount_threshold_is_fifty_thousand(self) -> None:
+        result = build_large_fund_trace(
+            [
+                transaction("2026-01-01", "inflow", "49999.99"),
+                transaction("2026-01-02", "inflow", "50000.00"),
+            ]
+        )
+
+        self.assertEqual(result["settings"]["threshold"], "50000.00")
+        self.assertEqual([item["amount"] for item in result["events"]], ["50000.00"])
 
     def test_rejects_invalid_settings(self) -> None:
         with self.assertRaises(ValueError):

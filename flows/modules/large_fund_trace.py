@@ -16,7 +16,7 @@ DEFAULT_EXCLUDED_ACCOUNT_TYPES = {"信用卡", "贷记卡", "支付账户"}
 def build_large_fund_trace(
     transactions: list[dict[str, Any]],
     *,
-    threshold: int | float | str = 10000,
+    threshold: int | float | str = 50000,
     lookback_days: int | str = 365,
     allocation_method: str = "lifo",
     currencies: list[str] | None = None,

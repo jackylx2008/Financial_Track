@@ -37,7 +37,7 @@ def generate(
         raise ValueError("large_fund_trace 配置必须是 mapping")
     trace = build_large_fund_trace(
         transactions,
-        threshold=config.get("threshold", 10000),
+        threshold=config.get("threshold", 50000),
         lookback_days=config.get("lookback_days", 365),
         allocation_method=config.get("allocation_method", "lifo"),
         currencies=_string_list(config.get("currencies", ["CNY"])),

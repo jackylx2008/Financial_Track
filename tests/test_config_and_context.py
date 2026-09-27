@@ -31,6 +31,7 @@ class ConfigLoaderTests(unittest.TestCase):
             0.05,
         )
         self.assertIs(config["bank_transaction_review"]["refund_shading_enabled"], True)
+        self.assertEqual(config["large_fund_trace"]["threshold"], 50000)
 
     def test_refund_shading_can_be_disabled_by_environment(self) -> None:
         project_root = Path(__file__).resolve().parents[1]
