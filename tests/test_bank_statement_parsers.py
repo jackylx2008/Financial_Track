@@ -932,6 +932,13 @@ class FilteringAndReviewTests(unittest.TestCase):
                 credit_card_refund_window_days=10,
             )
             short_window_html = short_window_path.read_text(encoding="utf-8")
+            no_shading_path = Path(directory) / "no-refund-shading-review.html"
+            write_full_review_html(
+                transactions,
+                no_shading_path,
+                refund_shading_enabled=False,
+            )
+            no_shading_html = no_shading_path.read_text(encoding="utf-8")
 
         review_payload = json.loads(
             html.split('<script id="reviewData" type="application/json">', 1)[1].split(
@@ -963,6 +970,10 @@ class FilteringAndReviewTests(unittest.TestCase):
         self.assertIn('"credit_card_refund_window_days":31', html)
         self.assertIn('"partial_refund_max_difference":200.0', html)
         self.assertIn('"partial_refund_max_difference_ratio":0.05', html)
+        self.assertIn('"refund_shading_enabled":true', html)
+        self.assertIn('"refund_shading_enabled":false', no_shading_html)
+        self.assertIn("if(data.refund_shading_enabled)", no_shading_html)
+        self.assertNotIn("退款阴影", no_shading_html)
         self.assertEqual(short_window_html.count('"is_cancelled_refund":true'), 0)
         self.assertIn('"credit_card_refund_window_days":10', short_window_html)
 

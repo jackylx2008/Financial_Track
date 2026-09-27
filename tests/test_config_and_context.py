@@ -30,6 +30,18 @@ class ConfigLoaderTests(unittest.TestCase):
             config["bank_transaction_review"]["partial_refund_max_difference_ratio"],
             0.05,
         )
+        self.assertIs(config["bank_transaction_review"]["refund_shading_enabled"], True)
+
+    def test_refund_shading_can_be_disabled_by_environment(self) -> None:
+        project_root = Path(__file__).resolve().parents[1]
+        with patch.dict(
+            os.environ,
+            {"BANK_TRANSACTION_REVIEW_REFUND_SHADING_ENABLED": "false"},
+            clear=True,
+        ):
+            config = load_config(project_root / "config.yaml", load_env=False)
+
+        self.assertIs(config["bank_transaction_review"]["refund_shading_enabled"], False)
 
     def test_existing_environment_value_has_priority_over_common_env(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

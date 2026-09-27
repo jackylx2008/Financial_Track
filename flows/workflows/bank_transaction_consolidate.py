@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from flows.context import AppContext
+from flows.modules.config_loader import as_bool
 from flows.modules.financial_attachment_reader import (
     read_attachment_transactions,
     read_standalone_bank_transactions,
@@ -122,6 +123,7 @@ def run(
         "partial_refund_max_difference_ratio",
         0.05,
     )
+    refund_shading_enabled = as_bool(review_config.get("refund_shading_enabled", True))
     bank_review_records = [item for item in deduped_transactions if item.get("bank_key") not in payment_keys]
     payment_review_records = [item for item in deduped_transactions if item.get("bank_key") in payment_keys]
     full_review_html = write_full_review_html(
@@ -131,6 +133,7 @@ def run(
         credit_card_refund_window_days=refund_window_days,
         partial_refund_max_difference=partial_refund_max_difference,
         partial_refund_max_difference_ratio=partial_refund_max_difference_ratio,
+        refund_shading_enabled=refund_shading_enabled,
     )
     payment_review_html = write_full_review_html(
         payment_review_records,
@@ -140,6 +143,7 @@ def run(
         credit_card_refund_window_days=refund_window_days,
         partial_refund_max_difference=partial_refund_max_difference,
         partial_refund_max_difference_ratio=partial_refund_max_difference_ratio,
+        refund_shading_enabled=refund_shading_enabled,
     )
     large_fund_config = ctx.config.get("large_fund_trace", {})
     if not isinstance(large_fund_config, dict):

@@ -585,6 +585,10 @@ PDF、Excel、CSV 或邮件文件可以点击并交给本机默认程序打开�
 “交易取消退款”进行一对一匹配。页面在两条流水的整行所有单元格上显示半透明斜线阴影，底部笔数仍包含两条流水，但收入、支出金额
 均不计入汇总；借记卡以及超过配置天数的同金额交易不适用此规则。默认值为 31 天，也可通过环境变量
 `BANK_TRANSACTION_REVIEW_REFUND_WINDOW_DAYS` 覆盖。
+退款流水的斜线阴影只由配置控制，HTML 页面顶部不提供临时按钮。默认开启；如需隐藏阴影，在本机
+`common.env` 设置 `BANK_TRANSACTION_REVIEW_REFUND_SHADING_ENABLED=false` 后重新生成审核 HTML。该开关只
+影响显示效果，不改变退款配对、退款说明以及收入/支出汇总排除逻辑。GUI 已经运行时修改 `common.env`，
+需要重新启动 GUI 后再执行归一化。
 对于金额略小于原支出的退款，系统要求同一机构、同一卡片、同币种、同一商户，且收入摘要明确包含退款、
 退货、退单、撤销或冲正语义。差额同时不超过
 `bank_transaction_review.partial_refund_max_difference`（默认 200 元）和
