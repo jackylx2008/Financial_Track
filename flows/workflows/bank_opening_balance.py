@@ -56,6 +56,18 @@ def generate(
         **result["summary"],
         "cutoff": result["cutoff"],
         "output": str(output_path),
+        "available_items": [
+            {
+                "bank_name": item["bank_name"],
+                "card_type": item["card_type"],
+                "account_tail": item["account_tail"],
+                "currency": item["currency"],
+                "balance": item["balance"],
+                "method": item["method"],
+            }
+            for item in result["accounts"]
+            if item["status"] == "available"
+        ],
         "missing_items": [
             {
                 "bank_name": item["bank_name"],
@@ -66,11 +78,87 @@ def generate(
             }
             for item in result["missing_items"]
         ],
+        "institution_totals": result["institution_totals"],
     }
-    if summary["missing_items"]:
-        logger.warning("Bank opening balance has missing items: %s", summary["missing_items"])
-    logger.info("Finished bank opening balance calculation: %s", summary)
+    _log_human_summary(summary)
     return summary
+
+
+def format_human_summary(summary: dict[str, Any]) -> str:
+    lines = [
+        "银行期初余额基准统计完成",
+        f"基准时间：{summary['cutoff']}",
+        (
+            f"账户数量：共 {summary['accounts_total']} 项，"
+            f"统计到 {summary['accounts_available']} 项，"
+            f"未统计到 {summary['accounts_missing']} 项"
+        ),
+        "",
+        f"已统计到的银行及卡片（{summary['accounts_available']} 项）：",
+    ]
+    available = summary.get("available_items", [])
+    if available:
+        for item in available:
+            lines.append(
+                "- "
+                f"{item['bank_name']}｜{item['card_type']}｜账户尾号 {item['account_tail']}｜"
+                f"{item['currency']}｜最终余额 {item['balance']}｜"
+                f"{_method_label(item['method'])}"
+            )
+    else:
+        lines.append("- 无")
+
+    lines.extend(["", f"未统计到的银行及卡片（{summary['accounts_missing']} 项）："])
+    missing = summary.get("missing_items", [])
+    if missing:
+        for item in missing:
+            lines.append(
+                "- "
+                f"{item['bank_name']}｜{item['card_type']}｜账户尾号 {item['account_tail']}｜"
+                f"{item['currency']}｜原因：{item['reason']}"
+            )
+    else:
+        lines.append("- 无")
+
+    lines.extend(["", "按银行及币种汇总："])
+    totals = summary.get("institution_totals", [])
+    if totals:
+        for item in totals:
+            balance = item["balance"] if item["balance"] is not None else "未取得"
+            completeness = "完整" if item["is_complete"] else "不完整"
+            lines.append(
+                "- "
+                f"{item['bank_name']}｜{item['currency']}｜最终余额 {balance}｜"
+                f"{completeness}（统计到 {item['accounts_available']}/"
+                f"{item['accounts_total']} 个账户）"
+            )
+    else:
+        lines.append("- 无")
+    lines.extend(["", f"结果文件：{summary['output']}"])
+    return "\n".join(lines)
+
+
+def _log_human_summary(summary: dict[str, Any]) -> None:
+    missing_section = False
+    for line in format_human_summary(summary).splitlines():
+        if line.startswith("未统计到的银行及卡片"):
+            missing_section = True
+            logger.info(line)
+            continue
+        if line.startswith("按银行及币种汇总"):
+            missing_section = False
+        if missing_section and line.startswith("- ") and line != "- 无":
+            logger.warning(line)
+        else:
+            logger.info(line)
+
+
+def _method_label(method: str) -> str:
+    return {
+        "observed_at_cutoff": "基准时点直接余额",
+        "calculated_forward_from_latest_balance": "由此前余额向前计算",
+        "calculated_backward_from_earliest_balance": "由后续余额反向计算",
+    }.get(method, method or "未知计算方式")
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:

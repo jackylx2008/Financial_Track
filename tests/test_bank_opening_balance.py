@@ -7,7 +7,7 @@ from pathlib import Path
 
 from flows.context import AppContext
 from flows.modules.bank_opening_balance import build_bank_opening_balances
-from flows.workflows.bank_opening_balance import generate
+from flows.workflows.bank_opening_balance import format_human_summary, generate
 
 
 def transaction(
@@ -160,6 +160,41 @@ class BankOpeningBalanceTests(unittest.TestCase):
         self.assertEqual(summary["missing_items"][0]["bank_name"], "示例银行")
         self.assertEqual(payload["cutoff"], "2015-01-01 10:00:00")
         self.assertEqual(len(payload["missing_items"]), 1)
+
+    def test_human_summary_lists_available_missing_and_totals(self) -> None:
+        rows = [
+            transaction(
+                "available",
+                "2015-01-01 10:00:00",
+                "inflow",
+                "10",
+                balance="500",
+                account_tail="1111",
+            ),
+            transaction(
+                "missing",
+                "2015-01-01 10:00:00",
+                "inflow",
+                "10",
+                account_tail="2222",
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            ctx = AppContext(
+                project_root=Path(directory),
+                config={"bank_opening_balance": {"output_filename": "opening.json"}},
+                entry_name="test",
+            )
+            summary = generate(ctx, rows, "output")
+
+        text = format_human_summary(summary)
+        self.assertIn("已统计到的银行及卡片（1 项）", text)
+        self.assertIn("示例银行｜借记卡｜账户尾号 1111｜CNY｜最终余额 500.00", text)
+        self.assertIn("未统计到的银行及卡片（1 项）", text)
+        self.assertIn("账户尾号 2222", text)
+        self.assertIn("按银行及币种汇总", text)
+        self.assertIn("不完整（统计到 1/2 个账户）", text)
+        self.assertNotIn('{"', text)
 
     def test_rejects_invalid_cutoff_and_output_filename(self) -> None:
         with self.assertRaisesRegex(ValueError, "ISO 日期时间"):

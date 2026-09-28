@@ -18,8 +18,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from flows.entrypoints import bootstrap_context, print_json
+from flows.entrypoints import bootstrap_context
 from flows.workflows.bank_opening_balance import run
+from logging_config import configure_utf8_stdio
 
 
 def parse_args() -> argparse.Namespace:
@@ -36,8 +37,9 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    configure_utf8_stdio()
     ctx = bootstrap_context(__file__, args.config)
-    print_json(run(ctx, args.input, args.output_dir))
+    run(ctx, args.input, args.output_dir)
     return 0
 
 
