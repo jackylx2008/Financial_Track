@@ -237,17 +237,25 @@ def _missing(
 
 
 def _institution_totals(accounts: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    grouped: dict[tuple[str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
     for account in accounts:
-        grouped[(account["bank_key"], account["bank_name"], account["currency"])].append(account)
+        grouped[
+            (
+                account["bank_key"],
+                account["bank_name"],
+                account["card_type"],
+                account["currency"],
+            )
+        ].append(account)
     totals = []
-    for (bank_key, bank_name, currency), rows in sorted(grouped.items()):
+    for (bank_key, bank_name, card_type, currency), rows in sorted(grouped.items()):
         available = [row for row in rows if row["status"] == "available"]
         value = sum((Decimal(row["balance"]) for row in available), Decimal("0"))
         totals.append(
             {
                 "bank_key": bank_key,
                 "bank_name": bank_name,
+                "card_type": card_type,
                 "currency": currency,
                 "balance": _money(value) if available else None,
                 "accounts_total": len(rows),

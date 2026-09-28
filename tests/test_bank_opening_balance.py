@@ -103,6 +103,8 @@ class BankOpeningBalanceTests(unittest.TestCase):
 
         self.assertEqual(balances["信用卡"], "-800.00")
         self.assertEqual(balances["贷记卡"], "600.00")
+        totals = {item["card_type"]: item["balance"] for item in result["institution_totals"]}
+        self.assertEqual(totals, {"信用卡": "-800.00", "贷记卡": "600.00"})
 
     def test_zero_balance_is_a_valid_observation(self) -> None:
         rows = [transaction("zero", "2015-01-01 10:00:00", "inflow", "1", balance="0")]
@@ -192,7 +194,8 @@ class BankOpeningBalanceTests(unittest.TestCase):
         self.assertIn("示例银行｜借记卡｜账户尾号 1111｜CNY｜最终余额 500.00", text)
         self.assertIn("未统计到的银行及卡片（1 项）", text)
         self.assertIn("账户尾号 2222", text)
-        self.assertIn("按银行及币种汇总", text)
+        self.assertIn("按银行、卡片类型及币种汇总", text)
+        self.assertIn("示例银行｜借记卡｜CNY｜最终余额 500.00", text)
         self.assertIn("不完整（统计到 1/2 个账户）", text)
         self.assertNotIn('{"', text)
 

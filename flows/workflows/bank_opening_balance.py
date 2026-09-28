@@ -120,7 +120,7 @@ def format_human_summary(summary: dict[str, Any]) -> str:
     else:
         lines.append("- 无")
 
-    lines.extend(["", "按银行及币种汇总："])
+    lines.extend(["", "按银行、卡片类型及币种汇总："])
     totals = summary.get("institution_totals", [])
     if totals:
         for item in totals:
@@ -128,7 +128,8 @@ def format_human_summary(summary: dict[str, Any]) -> str:
             completeness = "完整" if item["is_complete"] else "不完整"
             lines.append(
                 "- "
-                f"{item['bank_name']}｜{item['currency']}｜最终余额 {balance}｜"
+                f"{item['bank_name']}｜{item['card_type']}｜{item['currency']}｜"
+                f"最终余额 {balance}｜"
                 f"{completeness}（统计到 {item['accounts_available']}/"
                 f"{item['accounts_total']} 个账户）"
             )
@@ -145,7 +146,7 @@ def _log_human_summary(summary: dict[str, Any]) -> None:
             missing_section = True
             logger.info(line)
             continue
-        if line.startswith("按银行及币种汇总"):
+        if line.startswith("按银行、卡片类型及币种汇总"):
             missing_section = False
         if missing_section and line.startswith("- ") and line != "- 无":
             logger.warning(line)
