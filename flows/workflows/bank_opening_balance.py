@@ -18,10 +18,12 @@ def run(
     ctx: AppContext,
     input_path: str | Path = "processed_data/normalized/bank_transactions.jsonl",
     output_dir: str | Path = "processed_data/normalized",
+    *,
+    cutoff: str | None = None,
 ) -> dict[str, Any]:
     source = ctx.resolve_path(input_path)
     transactions = _read_jsonl(source)
-    return generate(ctx, transactions, output_dir, input_path=source)
+    return generate(ctx, transactions, output_dir, input_path=source, cutoff=cutoff)
 
 
 def generate(
@@ -30,21 +32,19 @@ def generate(
     output_dir: str | Path,
     *,
     input_path: Path | None = None,
+    cutoff: str | None = None,
 ) -> dict[str, Any]:
     config = ctx.config.get("bank_opening_balance", {})
     if not isinstance(config, dict):
         raise ValueError("bank_opening_balance 配置必须是 mapping")
-    cutoff = str(config.get("cutoff", "2015-01-01 10:00:00"))
-    filename = str(
-        config.get(
-            "output_filename",
-            "bank_opening_balances_2015-01-01_100000.json",
-        )
-    ).strip()
+    effective_cutoff = str(cutoff or config.get("cutoff", "2016-01-01 10:00:00")).strip()
+    result = build_bank_opening_balances(transactions, cutoff=effective_cutoff)
+    filename = str(config.get("output_filename", "auto")).strip()
+    if filename.casefold() == "auto":
+        cutoff_time = datetime.fromisoformat(result["cutoff"])
+        filename = f"bank_opening_balances_{cutoff_time:%Y-%m-%d_%H%M%S}.json"
     if not filename or Path(filename).name != filename or not filename.casefold().endswith(".json"):
-        raise ValueError("bank_opening_balance.output_filename 必须是单个 JSON 文件名")
-
-    result = build_bank_opening_balances(transactions, cutoff=cutoff)
+        raise ValueError("bank_opening_balance.output_filename 必须是 auto 或单个 JSON 文件名")
     result["generated_at"] = datetime.now(BEIJING_TIMEZONE).isoformat(sep=" ", timespec="seconds")
     result["input"] = str(input_path) if input_path else "当前归一化结果"
     output = ctx.resolve_path(output_dir)

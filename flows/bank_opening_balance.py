@@ -32,6 +32,11 @@ def parse_args() -> argparse.Namespace:
         help="归一化银行流水 JSONL",
     )
     parser.add_argument("--output-dir", default="processed_data/normalized")
+    parser.add_argument(
+        "--cutoff",
+        default=None,
+        help="余额基准日期时间；留空时使用 config.yaml，例如 2016-01-01 10:00:00",
+    )
     return parser.parse_args()
 
 
@@ -39,7 +44,7 @@ def main() -> int:
     args = parse_args()
     configure_utf8_stdio()
     ctx = bootstrap_context(__file__, args.config)
-    run(ctx, args.input, args.output_dir)
+    run(ctx, args.input, args.output_dir, cutoff=args.cutoff)
     return 0
 
 

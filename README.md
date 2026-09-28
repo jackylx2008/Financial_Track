@@ -501,7 +501,7 @@ processed_data/normalized/bank_transactions_full_review.html
 processed_data/normalized/payment_transactions_full_review.html
 processed_data/normalized/large_fund_trace.json
 processed_data/normalized/large_fund_trace_review.html
-processed_data/normalized/bank_opening_balances_2015-01-01_100000.json
+processed_data/normalized/bank_opening_balances_2016-01-01_100000.json
 processed_data/normalized/bank_transactions_history.jsonl
 processed_data/normalized/email_normalization_unresolved.json
 ```
@@ -561,11 +561,13 @@ python flows/large_fund_trace.py
 独立重建只读取 `bank_transactions.jsonl`，不会重新扫描 PDF，也不会调用本地 AI/OCR。生成后的 HTML 仍应
 从 GUI 打开，这样节点详情中的原始 PDF、Excel、邮件等来源链接才能通过本机安全桥接交给默认程序。
 
-### 2015 年银行期初余额基准
+### 银行期初余额基准
 
 银行归一化完成后会自动生成独立文件
-`processed_data/normalized/bank_opening_balances_2015-01-01_100000.json`，用于记录各银行账户在
-`2015-01-01 10:00:00` 的余额基准。计算优先采用基准时点之前最近的账单余额，并累计其后至基准时点的
+`processed_data/normalized/bank_opening_balances_2016-01-01_100000.json`，默认记录各银行账户在
+`2016-01-01 10:00:00` 的余额基准。基准日期时间位于 `config.yaml` 的
+`bank_opening_balance.cutoff`，可以人工修改；输出文件名配置默认为 `auto`，会根据实际基准时间生成。
+计算优先采用基准时点之前最近的账单余额，并累计其后至基准时点的
 流水；如果只有基准时点之后的余额，则从最早余额锚点反向扣除区间流水，并明确标注“对账单覆盖完整”的
 计算前提。没有余额锚点或计算区间存在金额、方向缺失时，记录为 `missing`，不会猜测或填零。
 
@@ -577,6 +579,13 @@ SHA-256。按照当前业务规则，`信用卡`余额统一保存为负数，`�
 
 ```powershell
 python flows/bank_opening_balance.py
+```
+
+主 GUI 在“邮件获取账单”和“邮件数据归一化”之后提供“银行期初余额”页面卡。页面中的日期时间默认从
+`config.yaml` 读取，可在开始执行前人工修改；页面值只覆盖本次运行，不反写 YAML。命令行也可临时覆盖：
+
+```powershell
+python flows/bank_opening_balance.py --cutoff "2016-01-01 10:00:00"
 ```
 
 命令执行后，控制台和日志使用中文分组报告，不直接打印 JSON：依次列出已统计到的银行、卡片类型、账户尾号、

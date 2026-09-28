@@ -79,7 +79,8 @@ class WorkflowPanel(ttk.Frame):
         if spec.key == "email_normalize":
             content.columnconfigure(1, weight=2)
 
-        form = ttk.LabelFrame(content, text="自动归一化", padding=10)
+        form_title = "期初余额参数" if spec.key == "bank_opening_balance" else "自动归一化"
+        form = ttk.LabelFrame(content, text=form_title, padding=10)
         form.grid(row=0, column=0, sticky="nsew", padx=(0, 8) if spec.key == "email_normalize" else 0)
         for column in range(spec.form_columns):
             form.columnconfigure(column, weight=1)
@@ -350,7 +351,7 @@ class WorkflowPanel(ttk.Frame):
 
     def values(self) -> dict[str, str | bool]:
         values = {key: variable.get() for key, variable in self.variables.items()}
-        if self.spec.key in {"email", "email_normalize"}:
+        if self.spec.key in {"email", "email_normalize", "bank_opening_balance"}:
             values["config"] = self.app.selected_config_path()
         return values
 
@@ -497,6 +498,10 @@ class FinancialTrackApp:
                 config_key = mapping.get(field.key)
                 if config_key and section.get(config_key) not in {None, ""}:
                     return str(section[config_key])
+        if workflow_key == "bank_opening_balance" and field.key == "cutoff":
+            section = self.config.get("bank_opening_balance", {})
+            if isinstance(section, dict) and section.get("cutoff") not in {None, ""}:
+                return str(section["cutoff"])
         return field.default
 
     def selected_config_path(self) -> str:

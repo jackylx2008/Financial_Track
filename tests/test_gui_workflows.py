@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from queue import Empty
 
-from flows.gui.app import bank_review_button_text
+from flows.gui.app import FinancialTrackApp, bank_review_button_text
 from flows.gui.task_runner import TaskEvent, TaskRunner
 from flows.gui.workflows import (
     WORKFLOW_BY_KEY,
@@ -46,7 +46,7 @@ class ReviewTitleTests(unittest.TestCase):
 class WorkflowCommandTests(unittest.TestCase):
     def test_every_workflow_builds_an_existing_entrypoint_from_defaults(self) -> None:
         project_root = Path(__file__).resolve().parents[1]
-        self.assertEqual(len(WORKFLOW_BY_KEY), 10)
+        self.assertEqual(len(WORKFLOW_BY_KEY), 11)
         for key, spec in WORKFLOW_BY_KEY.items():
             with self.subTest(workflow=key):
                 command = build_command(spec, default_values(key), project_root)
@@ -132,9 +132,39 @@ class WorkflowCommandTests(unittest.TestCase):
         self.assertNotIn("--max-pages", command)
         self.assertNotIn("--stable-threshold", command)
 
-    def test_pdf_html_review_is_third_tab_and_uses_cache_by_default(self) -> None:
+    def test_bank_opening_balance_is_third_tab_and_uses_editable_cutoff(self) -> None:
         keys = list(WORKFLOW_BY_KEY)
-        self.assertEqual(keys[2], "pdf_html_review")
+        self.assertEqual(keys[2], "bank_opening_balance")
+        values = default_values("bank_opening_balance")
+        self.assertEqual(values["cutoff"], "2016-01-01 10:00:00")
+        values["config"] = "D:/settings/financial.yaml"
+        values["cutoff"] = "2020-02-03 04:05:06"
+        command = build_command(
+            WORKFLOW_BY_KEY["bank_opening_balance"],
+            values,
+            Path("project"),
+        )
+        self.assertTrue(command[1].endswith("bank_opening_balance.py"))
+        self.assertEqual(command[command.index("--config") + 1], "D:/settings/financial.yaml")
+        self.assertEqual(command[command.index("--cutoff") + 1], "2020-02-03 04:05:06")
+
+        values["cutoff"] = "不是日期"
+        with self.assertRaisesRegex(ValueError, "格式为 YYYY-MM-DD HH:MM:SS"):
+            build_command(WORKFLOW_BY_KEY["bank_opening_balance"], values, Path("project"))
+
+    def test_bank_opening_balance_gui_default_comes_from_loaded_yaml(self) -> None:
+        app = object.__new__(FinancialTrackApp)
+        app.config = {"bank_opening_balance": {"cutoff": "2021-02-03 04:05:06"}}
+        field = WORKFLOW_BY_KEY["bank_opening_balance"].fields[0]
+
+        self.assertEqual(
+            app.initial_value("bank_opening_balance", field),
+            "2021-02-03 04:05:06",
+        )
+
+    def test_pdf_html_review_is_fourth_tab_and_uses_cache_by_default(self) -> None:
+        keys = list(WORKFLOW_BY_KEY)
+        self.assertEqual(keys[3], "pdf_html_review")
         values = default_values("pdf_html_review")
         command = build_command(WORKFLOW_BY_KEY["pdf_html_review"], values, Path("project"))
         self.assertTrue(command[1].endswith("pdf_to_html.py"))

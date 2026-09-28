@@ -18,7 +18,7 @@ PAYMENT_KEYS = {"alipay", "wechat"}
 def build_bank_opening_balances(
     transactions: list[dict[str, Any]],
     *,
-    cutoff: str = "2015-01-01 10:00:00",
+    cutoff: str = "2016-01-01 10:00:00",
 ) -> dict[str, Any]:
     """计算每个银行账户在指定时点的余额基准。
 

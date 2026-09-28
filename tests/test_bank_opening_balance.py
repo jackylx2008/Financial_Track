@@ -54,7 +54,7 @@ class BankOpeningBalanceTests(unittest.TestCase):
             transaction("later-out", "2015-01-01 09:30:00", "outflow", "250"),
         ]
 
-        result = build_bank_opening_balances(rows)
+        result = build_bank_opening_balances(rows, cutoff="2015-01-01 10:00:00")
         account = result["accounts"][0]
 
         self.assertEqual(account["balance"], "750.00")
@@ -68,7 +68,7 @@ class BankOpeningBalanceTests(unittest.TestCase):
             transaction("deposit", "2015-01-02 09:00:00", "inflow", "300", balance="1300"),
         ]
 
-        result = build_bank_opening_balances(rows)
+        result = build_bank_opening_balances(rows, cutoff="2015-01-01 10:00:00")
         account = result["accounts"][0]
 
         self.assertEqual(account["balance"], "1000.00")
@@ -98,7 +98,7 @@ class BankOpeningBalanceTests(unittest.TestCase):
             ),
         ]
 
-        result = build_bank_opening_balances(rows)
+        result = build_bank_opening_balances(rows, cutoff="2015-01-01 10:00:00")
         balances = {item["card_type"]: item["balance"] for item in result["accounts"]}
 
         self.assertEqual(balances["信用卡"], "-800.00")
@@ -109,7 +109,7 @@ class BankOpeningBalanceTests(unittest.TestCase):
     def test_zero_balance_is_a_valid_observation(self) -> None:
         rows = [transaction("zero", "2015-01-01 10:00:00", "inflow", "1", balance="0")]
 
-        result = build_bank_opening_balances(rows)
+        result = build_bank_opening_balances(rows, cutoff="2015-01-01 10:00:00")
 
         self.assertEqual(result["accounts"][0]["balance"], "0.00")
         self.assertEqual(result["summary"]["accounts_missing"], 0)
@@ -132,7 +132,10 @@ class BankOpeningBalanceTests(unittest.TestCase):
             account_tail="2222",
         )
 
-        result = build_bank_opening_balances([no_balance, anchor, invalid])
+        result = build_bank_opening_balances(
+            [no_balance, anchor, invalid],
+            cutoff="2015-01-01 10:00:00",
+        )
 
         self.assertEqual(result["summary"]["accounts_missing"], 2)
         reasons = [item["warnings"][0] for item in result["missing_items"]]
@@ -198,6 +201,35 @@ class BankOpeningBalanceTests(unittest.TestCase):
         self.assertIn("示例银行｜借记卡｜CNY｜最终余额 500.00", text)
         self.assertIn("不完整（统计到 1/2 个账户）", text)
         self.assertNotIn('{"', text)
+
+    def test_cutoff_override_drives_auto_output_filename(self) -> None:
+        rows = [
+            transaction(
+                "available",
+                "2017-02-03 04:05:06",
+                "inflow",
+                "10",
+                balance="500",
+            )
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ctx = AppContext(
+                project_root=root,
+                config={"bank_opening_balance": {"output_filename": "auto"}},
+                entry_name="test",
+            )
+            summary = generate(
+                ctx,
+                rows,
+                "output",
+                cutoff="2017-02-03 04:05:06",
+            )
+            output = root / "output/bank_opening_balances_2017-02-03_040506.json"
+
+            self.assertTrue(output.is_file())
+            self.assertEqual(summary["cutoff"], "2017-02-03 04:05:06")
+            self.assertEqual(summary["output"], str(output))
 
     def test_rejects_invalid_cutoff_and_output_filename(self) -> None:
         with self.assertRaisesRegex(ValueError, "ISO 日期时间"):

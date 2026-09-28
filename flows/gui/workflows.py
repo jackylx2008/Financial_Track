@@ -7,6 +7,7 @@ import shlex
 import subprocess
 import sys
 from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Literal, Mapping
 
@@ -16,6 +17,7 @@ FieldKind = Literal[
     "choice",
     "int",
     "float",
+    "datetime",
     "bool",
     "file",
     "save_file",
@@ -62,6 +64,12 @@ def validate_values(spec: WorkflowSpec, values: Values) -> None:
         text = str(value).strip() if not isinstance(value, bool) else ""
         if field.required and not isinstance(value, bool) and not text:
             errors.append(f"{field.label}不能为空")
+            continue
+        if text and field.kind == "datetime":
+            try:
+                datetime.fromisoformat(text)
+            except ValueError:
+                errors.append(f"{field.label}必须是日期时间，格式为 YYYY-MM-DD HH:MM:SS")
             continue
         if not text or field.kind not in {"int", "float"}:
             continue
@@ -129,6 +137,13 @@ def _email_normalize(values: Values) -> tuple[str, list[str]]:
     _add(args, "--source", "bank")
     _add(args, "--no-document-ai", not bool(values.get("use_local_ai_ocr", False)))
     return "normalize_transactions.py", args
+
+
+def _bank_opening_balance(values: Values) -> tuple[str, list[str]]:
+    args: list[str] = []
+    _add(args, "--config", values.get("config", "config.yaml"))
+    _add(args, "--cutoff", values.get("cutoff"))
+    return "bank_opening_balance.py", args
 
 
 def _pdf_html_review(values: Values) -> tuple[str, list[str]]:
@@ -279,6 +294,26 @@ WORKFLOWS: tuple[WorkflowSpec, ...] = (
         ),
         _email_normalize,
         form_columns=2,
+    ),
+    WorkflowSpec(
+        "bank_opening_balance",
+        "银行期初余额",
+        (
+            "从已归一化的银行流水计算指定时点的逐银行、逐卡片余额基准；"
+            "只读取现有 JSONL，不重新扫描 PDF，也不调用本地 AI/OCR。"
+        ),
+        (
+            FieldSpec(
+                "cutoff",
+                "余额基准日期时间",
+                "datetime",
+                "2016-01-01 10:00:00",
+                required=True,
+                help_text="默认值来自 config.yaml，可人工修改；格式 YYYY-MM-DD HH:MM:SS",
+            ),
+        ),
+        _bank_opening_balance,
+        form_columns=1,
     ),
     WorkflowSpec(
         "pdf_html_review",

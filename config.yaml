@@ -105,8 +105,8 @@ large_fund_trace:
 
 bank_opening_balance:
   enabled: ${BANK_OPENING_BALANCE_ENABLED:-true}
-  cutoff: ${BANK_OPENING_BALANCE_CUTOFF:-2015-01-01 10:00:00}
-  output_filename: ${BANK_OPENING_BALANCE_OUTPUT_FILENAME:-bank_opening_balances_2015-01-01_100000.json}
+  cutoff: "2016-01-01 10:00:00"
+  output_filename: auto
 
 financial_attachment_cracker:
   hashcat_path: ${FINANCIAL_ATTACHMENT_HASHCAT_PATH:-../hashcat/hashcat.exe}
