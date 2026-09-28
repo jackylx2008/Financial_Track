@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 
@@ -24,6 +25,14 @@ ICBC_STATEMENT_ROW_PREFIX_RE = re.compile(
 ICBC_STATEMENT_DETAILS_RE = re.compile(
     r"^(?P<description>.+?)\s+(?P<transaction_amount>[+-]?[\d,]+(?:\.\d{1,2})?)/(?P<currency>[A-Z]{3})\s+"
     r"(?P<posting_amount>[+-]?[\d,]+(?:\.\d{1,2})?)/[A-Z]{3}\((?P<marker>支出|存入)\)$",
+    re.IGNORECASE,
+)
+ICBC_STATEMENT_DATE_RE = re.compile(
+    r"对账单生成日\s*(?P<year>20\d{2})年(?P<month>\d{1,2})月(?P<day>\d{1,2})日"
+)
+ICBC_DUE_ACCOUNT_RE = re.compile(r"^(?P<tail>\d{4})\s*\([^)]*\)\s+(?P<details>.+)$")
+ICBC_DUE_VALUE_RE = re.compile(
+    r"(?P<amount>[+-]?[\d,]+(?:\.\d{1,2})?)/(?P<currency>[A-Z]{3})",
     re.IGNORECASE,
 )
 CMB_PERIOD_RE = re.compile(
@@ -107,6 +116,108 @@ def parse_bank_email(bank_key: str, body_text: str, sent_at: str) -> list[dict[s
             _apply_icbc_statement_fields(result, statement_match, icbc_statement_roles.get(segment, ""))
         results.append(result)
     return results
+
+
+def parse_icbc_credit_statement_balances(
+    body_text: str,
+    sent_at: str,
+) -> list[dict[str, Any]]:
+    """提取工行月度邮件“需还款明细”，不把额度或 PDF 流水余额当成欠款。"""
+    if "信用卡对账单" not in body_text and "信 用 卡 对 账 单" not in body_text:
+        return []
+    statement_date = _icbc_statement_date(body_text, sent_at)
+    lines = [re.sub(r"\s+", " ", line).strip() for line in body_text.splitlines() if line.strip()]
+    in_due_section = False
+    account_tail = ""
+    observations: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for line in lines:
+        compact = re.sub(r"\s+", "", line)
+        if "需还款明细" in compact:
+            in_due_section = True
+            continue
+        if in_due_section and "本期交易汇总" in compact:
+            break
+        if not in_due_section or line.startswith("合计"):
+            continue
+        account_match = ICBC_DUE_ACCOUNT_RE.match(line)
+        details = line
+        if account_match is not None:
+            account_tail = account_match.group("tail")
+            details = account_match.group("details")
+        if not account_tail:
+            continue
+        values = list(ICBC_DUE_VALUE_RE.finditer(details))
+        if len(values) < 2:
+            continue
+        due = _statement_decimal(values[0].group("amount"))
+        if due is None:
+            continue
+        currency = _statement_currency(values[0].group("currency"))
+        key = (account_tail, currency, statement_date)
+        if key in seen:
+            continue
+        seen.add(key)
+        net_balance = -due
+        liability = min(net_balance, Decimal("0"))
+        credit_balance = max(net_balance, Decimal("0"))
+        observations.append(
+            {
+                "bank_key": "icbc",
+                "bank_name": BANK_NAMES["icbc"],
+                "card_type": "信用卡",
+                "account_tail": account_tail,
+                # 本项目中的工行月度账单属于同一个共享额度信用账户；主卡、
+                # 副卡及历年换卡尾号只是交易维度，不拆成多个负债账户。
+                "account_identity": "icbc:credit:monthly_statement",
+                "statement_date": statement_date,
+                "currency": currency,
+                "amount_due": _statement_money(due),
+                "net_balance": _statement_money(net_balance),
+                "liability_balance": _statement_money(liability),
+                "credit_balance": _statement_money(credit_balance),
+                "minimum_due": _statement_money(
+                    _statement_decimal(values[1].group("amount")) or Decimal("0")
+                ),
+                "credit_limit": (
+                    _statement_money(_statement_decimal(values[2].group("amount")) or Decimal("0"))
+                    if len(values) >= 3
+                    else ""
+                ),
+                "source_kind": "email_statement_amount_due",
+                "raw_line": line,
+            }
+        )
+    return observations
+
+
+def _icbc_statement_date(body_text: str, sent_at: str) -> str:
+    match = ICBC_STATEMENT_DATE_RE.search(body_text)
+    if match is not None:
+        return (
+            f"{int(match.group('year')):04d}-{int(match.group('month')):02d}-"
+            f"{int(match.group('day')):02d}"
+        )
+    try:
+        return datetime.fromisoformat(sent_at).date().isoformat()
+    except (TypeError, ValueError):
+        return ""
+
+
+def _statement_currency(value: str) -> str:
+    currency = value.upper()
+    return "CNY" if currency == "RMB" else currency
+
+
+def _statement_decimal(value: str) -> Decimal | None:
+    try:
+        return Decimal(value.replace(",", ""))
+    except InvalidOperation:
+        return None
+
+
+def _statement_money(value: Decimal) -> str:
+    return format(value.quantize(Decimal("0.01")), "f")
 
 
 def _parse_cmb_statement(body_text: str) -> list[dict[str, Any]]:

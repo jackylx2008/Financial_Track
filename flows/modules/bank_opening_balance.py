@@ -19,19 +19,37 @@ def build_bank_opening_balances(
     transactions: list[dict[str, Any]],
     *,
     cutoff: str = "2016-01-01 10:00:00",
+    statement_balances: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """计算每个银行账户在指定时点的余额基准。
 
-    余额字段被视为该笔交易完成后的余额。若锚点余额早于基准时点，则把后续
-    流水向前累计；若最早锚点晚于基准时点，则反向扣除区间内流水。反推结果
-    会明确记录“账单覆盖完整”的前提，不把推算值伪装成直接观测值。
+    借记账户的余额字段被视为该笔交易完成后的余额。信用卡只使用月度邮件
+    “应还款额”作为结算锚点，PDF 中的逐笔余额不得作为信用卡欠款。若锚点
+    与基准时点不重合，则按区间流水向前或反向计算，并明确记录覆盖前提。
     """
     cutoff_time = _parse_required_datetime(cutoff, "余额基准时间")
+    statement_balances = statement_balances or []
+    credit_accounts_by_bank: dict[str, set[str]] = defaultdict(set)
+    for observation in statement_balances:
+        bank_key = str(observation.get("bank_key") or "")
+        account_tail = str(observation.get("account_tail") or "").strip()
+        if bank_key and account_tail:
+            credit_accounts_by_bank[bank_key].add(account_tail)
+    for transaction in transactions:
+        bank_key = str(transaction.get("bank_key") or "")
+        account_tail = str(transaction.get("credit_account_tail") or "").strip()
+        if bank_key and account_tail:
+            credit_accounts_by_bank[bank_key].add(account_tail)
+
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
     for sequence, transaction in enumerate(transactions):
         if str(transaction.get("bank_key") or "") in PAYMENT_KEYS:
             continue
-        prepared = _prepare_transaction(transaction, sequence)
+        prepared = _prepare_transaction(
+            transaction,
+            sequence,
+            credit_accounts_by_bank=credit_accounts_by_bank,
+        )
         if prepared is None:
             continue
         key = (
@@ -41,9 +59,25 @@ def build_bank_opening_balances(
         )
         groups[key].append(prepared)
 
+    observation_groups: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    for sequence, observation in enumerate(statement_balances):
+        prepared = _prepare_statement_balance(observation, sequence)
+        if prepared is None:
+            continue
+        key = (
+            prepared["account_identity"],
+            prepared["card_type"],
+            prepared["currency"],
+        )
+        observation_groups[key].append(prepared)
+
     accounts = [
-        _calculate_account_balance(rows, cutoff_time)
-        for _, rows in sorted(groups.items(), key=lambda item: item[0])
+        _calculate_account_balance(
+            groups.get(key, []),
+            cutoff_time,
+            statement_observations=observation_groups.get(key, []),
+        )
+        for key in sorted(set(groups) | set(observation_groups))
     ]
     missing_items = [item for item in accounts if item["status"] == "missing"]
     available = [item for item in accounts if item["status"] != "missing"]
@@ -51,13 +85,13 @@ def build_bank_opening_balances(
     return {
         "cutoff": cutoff_time.isoformat(sep=" "),
         "sign_convention": {
-            CREDIT_CARD_TYPE: "余额统一保存为负数",
+            CREDIT_CARD_TYPE: "邮件应还款额保存为负债负数；负应还款额另存为可用/溢缴余额，不计作欠款",
             POSITIVE_CARD_TYPE: "余额统一保存为正数",
             "其他卡片": "保留账单计算结果的正负号",
         },
         "methodology": (
-            "优先采用基准时点之前最近的账单余额并累计后续流水；若只有基准时点之后的余额，"
-            "则从最早余额锚点反向扣除区间流水。后者依赖对账单覆盖完整这一前提。"
+            "借记账户采用流水余额锚点。信用卡仅采用月度邮件“应还款额”结算锚点，"
+            "PDF 只提供实际交易发生量；信用卡选择距离基准时点最近的邮件锚点并按区间流水推算。"
         ),
         "summary": {
             "accounts_total": len(accounts),
@@ -74,14 +108,38 @@ def build_bank_opening_balances(
 def _calculate_account_balance(
     rows: list[dict[str, Any]],
     cutoff: datetime,
+    *,
+    statement_observations: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    statement_observations = statement_observations or []
     ordered = sorted(rows, key=lambda item: (item["timestamp"], item["sequence"], item["id"]))
-    identity = ordered[0]
-    observations = [item for item in ordered if item["balance"] is not None]
-    base = _base_result(identity, cutoff)
+    ordered_observations = sorted(
+        statement_observations,
+        key=lambda item: (item["timestamp"], item["sequence"], item["id"]),
+    )
+    identity = (ordered or ordered_observations)[0]
+    if identity["card_type"] == CREDIT_CARD_TYPE:
+        observations = ordered_observations
+    else:
+        observations = [item for item in ordered if item["balance"] is not None]
     if not observations:
+        base = _base_result(identity, cutoff)
+        if identity["card_type"] == CREDIT_CARD_TYPE:
+            return _missing(base, "信用卡没有可用的月度邮件应还款额；PDF 流水余额不作为欠款")
         return _missing(base, "没有可用的账单余额字段")
 
+    if identity["card_type"] == CREDIT_CARD_TYPE:
+        anchor = min(
+            observations,
+            key=lambda item: (
+                abs((item["timestamp"] - cutoff).total_seconds()),
+                0 if item["timestamp"] <= cutoff else 1,
+            ),
+        )
+        base = _base_result(anchor, cutoff)
+        return _calculate_from_anchor(base, ordered, cutoff, anchor)
+
+    base = _base_result(identity, cutoff)
     before = [item for item in observations if item["timestamp"] <= cutoff]
     if before:
         anchor = before[-1]
@@ -135,9 +193,56 @@ def _calculate_account_balance(
     )
 
 
+def _calculate_from_anchor(
+    base: dict[str, Any],
+    ordered: list[dict[str, Any]],
+    cutoff: datetime,
+    anchor: dict[str, Any],
+) -> dict[str, Any]:
+    if anchor["timestamp"] <= cutoff:
+        interval = [
+            item
+            for item in ordered
+            if item["timestamp"] > anchor["timestamp"] and item["timestamp"] <= cutoff
+        ]
+        invalid = [item for item in interval if item["signed_amount"] is None]
+        if invalid:
+            return _missing(base, "邮件结算锚点至基准时点之间存在金额或方向不完整的流水", invalid)
+        calculated = anchor["balance"] + sum(
+            (item["signed_amount"] for item in interval),
+            Decimal("0"),
+        )
+        method = (
+            "observed_at_cutoff"
+            if anchor["timestamp"] == cutoff and not interval
+            else "calculated_forward_from_email_statement"
+        )
+        assumption = "信用卡邮件结算日之后至基准时点的流水记录完整"
+        return _available(base, calculated, method, assumption, anchor, interval)
+
+    interval = [item for item in ordered if cutoff < item["timestamp"] <= anchor["timestamp"]]
+    invalid = [item for item in interval if item["signed_amount"] is None]
+    if invalid:
+        return _missing(base, "基准时点至邮件结算锚点之间存在金额或方向不完整的流水", invalid)
+    calculated = anchor["balance"] - sum(
+        (item["signed_amount"] for item in interval),
+        Decimal("0"),
+    )
+    return _available(
+        base,
+        calculated,
+        "calculated_backward_from_email_statement",
+        "基准时点至信用卡邮件结算日的流水记录完整",
+        anchor,
+        interval,
+    )
+
+
 def _prepare_transaction(
     transaction: dict[str, Any],
     sequence: int,
+    *,
+    credit_accounts_by_bank: dict[str, set[str]],
 ) -> dict[str, Any] | None:
     timestamp = _transaction_datetime(transaction)
     if timestamp is None:
@@ -148,6 +253,18 @@ def _prepare_transaction(
     if not account_key:
         account_key = f"{bank_key}:{account_tail or 'unknown'}"
     card_type = _card_type(transaction)
+    if card_type == CREDIT_CARD_TYPE:
+        credit_tail = str(transaction.get("credit_account_tail") or "").strip()
+        known_accounts = credit_accounts_by_bank.get(bank_key, set())
+        if not credit_tail and len(known_accounts) == 1:
+            credit_tail = next(iter(known_accounts))
+        if credit_tail:
+            account_tail = credit_tail
+        account_key = (
+            "icbc:credit:monthly_statement"
+            if bank_key == "icbc"
+            else f"{bank_key}:credit:{credit_tail or account_tail or 'unknown'}"
+        )
     return {
         "id": str(
             transaction.get("flow_hash_sha256")
@@ -169,6 +286,49 @@ def _prepare_transaction(
     }
 
 
+def _prepare_statement_balance(
+    observation: dict[str, Any],
+    sequence: int,
+) -> dict[str, Any] | None:
+    statement_date = str(observation.get("statement_date") or "").strip()
+    try:
+        timestamp = datetime.fromisoformat(statement_date).replace(hour=23, minute=59, second=59)
+    except ValueError:
+        return None
+    balance = _decimal(observation.get("net_balance"))
+    if balance is None:
+        return None
+    bank_key = str(observation.get("bank_key") or "unknown")
+    account_tail = str(observation.get("account_tail") or "").strip() or "—"
+    return {
+        "id": str(
+            observation.get("statement_balance_sha256")
+            or _fallback_id(observation)
+        ),
+        "sequence": sequence,
+        "timestamp": timestamp,
+        "bank_key": bank_key,
+        "bank_name": str(observation.get("bank_name") or bank_key),
+        "account_identity": str(
+            observation.get("account_identity")
+            or (
+                "icbc:credit:monthly_statement"
+                if bank_key == "icbc"
+                else f"{bank_key}:credit:{account_tail}"
+            )
+        ),
+        "account_tail": account_tail,
+        "card_type": CREDIT_CARD_TYPE,
+        "currency": normalize_currency(observation.get("currency")),
+        "balance": balance,
+        "signed_amount": None,
+        "source_records": observation.get("source_records", []),
+        "anchor_type": "email_statement_amount_due",
+        "amount_due": str(observation.get("amount_due") or ""),
+        "credit_balance": _decimal(observation.get("credit_balance")) or Decimal("0"),
+    }
+
+
 def _base_result(identity: dict[str, Any], cutoff: datetime) -> dict[str, Any]:
     return {
         "baseline_record_sha256": "",
@@ -181,6 +341,7 @@ def _base_result(identity: dict[str, Any], cutoff: datetime) -> dict[str, Any]:
         "cutoff": cutoff.isoformat(sep=" "),
         "status": "",
         "balance": None,
+        "credit_balance": "0.00",
         "calculated_balance_before_sign_rule": None,
         "method": "",
         "assumption": "",
@@ -199,11 +360,17 @@ def _available(
     anchor: dict[str, Any],
     interval: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    normalized = _apply_card_sign(calculated, base["card_type"])
+    if base["card_type"] == CREDIT_CARD_TYPE:
+        normalized = min(calculated, Decimal("0"))
+        credit_balance = max(calculated, Decimal("0"))
+    else:
+        normalized = _apply_card_sign(calculated, base["card_type"])
+        credit_balance = Decimal("0")
     base.update(
         {
             "status": "available",
             "balance": _money(normalized),
+            "credit_balance": _money(credit_balance),
             "calculated_balance_before_sign_rule": _money(calculated),
             "method": method,
             "assumption": assumption,
@@ -212,7 +379,10 @@ def _available(
             "applied_transaction_ids": [item["id"] for item in interval],
         }
     )
-    if method == "calculated_backward_from_earliest_balance":
+    if method in {
+        "calculated_backward_from_earliest_balance",
+        "calculated_backward_from_email_statement",
+    }:
         base["warnings"].append("该余额为反推值，需确认对账单从基准时点起覆盖完整")
     base["baseline_record_sha256"] = _baseline_hash(base)
     return base
@@ -251,6 +421,10 @@ def _institution_totals(accounts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for (bank_key, bank_name, card_type, currency), rows in sorted(grouped.items()):
         available = [row for row in rows if row["status"] == "available"]
         value = sum((Decimal(row["balance"]) for row in available), Decimal("0"))
+        credit_balance = sum(
+            (Decimal(row.get("credit_balance", "0")) for row in available),
+            Decimal("0"),
+        )
         totals.append(
             {
                 "bank_key": bank_key,
@@ -258,6 +432,7 @@ def _institution_totals(accounts: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "card_type": card_type,
                 "currency": currency,
                 "balance": _money(value) if available else None,
+                "credit_balance": _money(credit_balance) if available else None,
                 "accounts_total": len(rows),
                 "accounts_available": len(available),
                 "accounts_missing": len(rows) - len(available),
@@ -268,12 +443,21 @@ def _institution_totals(accounts: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _anchor_evidence(anchor: dict[str, Any]) -> dict[str, Any]:
-    return {
+    evidence = {
         "transaction_id": anchor["id"],
         "transaction_time": anchor["timestamp"].isoformat(sep=" "),
         "statement_balance": _money(anchor["balance"]),
         "source_locations": [_source_location(item) for item in anchor["source_records"]],
     }
+    if anchor.get("anchor_type"):
+        evidence.update(
+            {
+                "anchor_type": anchor["anchor_type"],
+                "amount_due": anchor.get("amount_due", ""),
+                "credit_balance": _money(anchor.get("credit_balance", Decimal("0"))),
+            }
+        )
+    return evidence
 
 
 def _source_location(source: dict[str, Any]) -> dict[str, Any]:

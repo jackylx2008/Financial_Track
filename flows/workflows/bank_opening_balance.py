@@ -20,10 +20,20 @@ def run(
     output_dir: str | Path = "processed_data/normalized",
     *,
     cutoff: str | None = None,
+    statement_balances_path: str | Path = "processed_data/normalized/bank_credit_statement_balances.json",
 ) -> dict[str, Any]:
     source = ctx.resolve_path(input_path)
     transactions = _read_jsonl(source)
-    return generate(ctx, transactions, output_dir, input_path=source, cutoff=cutoff)
+    statement_source = ctx.resolve_path(statement_balances_path)
+    statement_balances = _read_json_list(statement_source)
+    return generate(
+        ctx,
+        transactions,
+        output_dir,
+        input_path=source,
+        cutoff=cutoff,
+        statement_balances=statement_balances,
+    )
 
 
 def generate(
@@ -33,12 +43,17 @@ def generate(
     *,
     input_path: Path | None = None,
     cutoff: str | None = None,
+    statement_balances: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     config = ctx.config.get("bank_opening_balance", {})
     if not isinstance(config, dict):
         raise ValueError("bank_opening_balance 配置必须是 mapping")
     effective_cutoff = str(cutoff or config.get("cutoff", "2016-01-01 10:00:00")).strip()
-    result = build_bank_opening_balances(transactions, cutoff=effective_cutoff)
+    result = build_bank_opening_balances(
+        transactions,
+        cutoff=effective_cutoff,
+        statement_balances=statement_balances,
+    )
     filename = str(config.get("output_filename", "auto")).strip()
     if filename.casefold() == "auto":
         cutoff_time = datetime.fromisoformat(result["cutoff"])
@@ -63,6 +78,7 @@ def generate(
                 "account_tail": item["account_tail"],
                 "currency": item["currency"],
                 "balance": item["balance"],
+                "credit_balance": item.get("credit_balance", "0.00"),
                 "method": item["method"],
             }
             for item in result["accounts"]
@@ -103,6 +119,7 @@ def format_human_summary(summary: dict[str, Any]) -> str:
                 "- "
                 f"{item['bank_name']}｜{item['card_type']}｜账户尾号 {item['account_tail']}｜"
                 f"{item['currency']}｜最终余额 {item['balance']}｜"
+                f"可用/溢缴余额 {item.get('credit_balance', '0.00')}｜"
                 f"{_method_label(item['method'])}"
             )
     else:
@@ -125,11 +142,16 @@ def format_human_summary(summary: dict[str, Any]) -> str:
     if totals:
         for item in totals:
             balance = item["balance"] if item["balance"] is not None else "未取得"
+            credit_balance = (
+                item.get("credit_balance")
+                if item.get("credit_balance") is not None
+                else "未取得"
+            )
             completeness = "完整" if item["is_complete"] else "不完整"
             lines.append(
                 "- "
                 f"{item['bank_name']}｜{item['card_type']}｜{item['currency']}｜"
-                f"最终余额 {balance}｜"
+                f"最终余额 {balance}｜可用/溢缴余额 {credit_balance}｜"
                 f"{completeness}（统计到 {item['accounts_available']}/"
                 f"{item['accounts_total']} 个账户）"
             )
@@ -159,6 +181,8 @@ def _method_label(method: str) -> str:
         "observed_at_cutoff": "基准时点直接余额",
         "calculated_forward_from_latest_balance": "由此前余额向前计算",
         "calculated_backward_from_earliest_balance": "由后续余额反向计算",
+        "calculated_forward_from_email_statement": "由月度邮件应还款额向前计算",
+        "calculated_backward_from_email_statement": "由月度邮件应还款额反向计算",
     }.get(method, method or "未知计算方式")
 
 
@@ -166,3 +190,12 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     if not path.is_file():
         raise FileNotFoundError(f"银行归一化流水不存在：{path}")
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _read_json_list(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, list):
+        raise ValueError(f"信用卡邮件结算锚点必须是 JSON 数组：{path}")
+    return [item for item in payload if isinstance(item, dict)]

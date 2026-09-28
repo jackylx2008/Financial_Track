@@ -18,7 +18,7 @@ DEFAULT_LOG_DIR = PROJECT_ROOT / "logs"
 LOG_FORMAT = "%(asctime)s - %(levelname)s - %(name)s - %(message)s"
 MAX_LOG_BYTES = 10 * 1024 * 1024
 LOG_BACKUP_COUNT = 5
-LOG_MONEY_REDACTION = "[金额未保存]"
+LOG_MONEY_REDACTION = "*"
 
 _MONEY_TOKEN = r"[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 _MONEY_KEY_RE = re.compile(
@@ -117,25 +117,49 @@ def get_logger(name: str | None = None) -> logging.Logger:
 
 
 def redact_log_monetary_values(value: object) -> str:
-    """删除待写入磁盘日志的金额值，同时保留字段名、币种和其他上下文。"""
+    """遮蔽待写入磁盘日志的金额，同时保留格式、币种和有限核对线索。"""
     text = str(value)
     text = _MONEY_KEY_RE.sub(
-        lambda match: f"{match.group('prefix')}{match.group('quote')}{LOG_MONEY_REDACTION}{match.group('quote')}",
+        lambda match: (
+            f"{match.group('prefix')}{match.group('quote')}"
+            f"{mask_log_monetary_value(match.group('amount'))}{match.group('quote')}"
+        ),
         text,
     )
     text = _MONEY_LABEL_RE.sub(
-        lambda match: f"{match.group('prefix')}{LOG_MONEY_REDACTION}",
+        lambda match: f"{match.group('prefix')}{mask_log_monetary_value(match.group('amount'))}",
         text,
     )
     text = _CURRENCY_PREFIX_RE.sub(
-        lambda match: f"{match.group('prefix')}{LOG_MONEY_REDACTION}",
+        lambda match: f"{match.group('prefix')}{mask_log_monetary_value(match.group('amount'))}",
         text,
     )
     text = _CURRENCY_SUFFIX_RE.sub(
-        lambda match: f"{LOG_MONEY_REDACTION}{match.group('suffix')}",
+        lambda match: f"{mask_log_monetary_value(match.group('amount'))}{match.group('suffix')}",
         text,
     )
-    return _BARE_DECIMAL_OR_GROUPED_RE.sub(LOG_MONEY_REDACTION, text)
+    return _BARE_DECIMAL_OR_GROUPED_RE.sub(
+        lambda match: mask_log_monetary_value(match.group(0)),
+        text,
+    )
+
+
+def mask_log_monetary_value(value: str) -> str:
+    """保留金额格式；四位及以上保留首尾数字，短金额只保留第一位。"""
+    text = str(value)
+    digit_positions = [index for index, character in enumerate(text) if character.isdigit()]
+    if not digit_positions:
+        return text
+    visible = {digit_positions[0]}
+    if len(digit_positions) >= 4:
+        visible.add(digit_positions[-1])
+    masked = "".join(
+        character if not character.isdigit() or index in visible else LOG_MONEY_REDACTION
+        for index, character in enumerate(text)
+    )
+    if len(digit_positions) == 1:
+        masked += LOG_MONEY_REDACTION
+    return masked
 
 
 def configure_utf8_stdio() -> None:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from flows.context import AppContext
 from flows.modules.bank_opening_balance import build_bank_opening_balances
-from flows.workflows.bank_opening_balance import format_human_summary, generate
+from flows.workflows.bank_opening_balance import format_human_summary, generate, run
 
 
 def transaction(
@@ -76,7 +76,7 @@ class BankOpeningBalanceTests(unittest.TestCase):
         self.assertEqual(account["transactions_applied"], 1)
         self.assertIn("反推值", account["warnings"][0])
 
-    def test_applies_requested_credit_and_positive_card_signs(self) -> None:
+    def test_credit_card_uses_email_amount_due_and_positive_card_keeps_sign_rule(self) -> None:
         rows = [
             transaction(
                 "credit",
@@ -97,14 +97,133 @@ class BankOpeningBalanceTests(unittest.TestCase):
                 card_type="贷记卡",
             ),
         ]
+        statement_balances = [
+            {
+                "bank_key": "demo",
+                "bank_name": "示例银行",
+                "card_type": "信用卡",
+                "account_tail": "1111",
+                "account_identity": "demo:credit:1111",
+                "statement_date": "2015-01-01",
+                "currency": "CNY",
+                "amount_due": "800",
+                "net_balance": "-800",
+                "credit_balance": "0",
+                "statement_balance_sha256": "b" * 64,
+                "source_records": [{"source_type": "email_statement_summary"}],
+            }
+        ]
 
-        result = build_bank_opening_balances(rows, cutoff="2015-01-01 10:00:00")
+        result = build_bank_opening_balances(
+            rows,
+            cutoff="2015-01-01 23:59:59",
+            statement_balances=statement_balances,
+        )
         balances = {item["card_type"]: item["balance"] for item in result["accounts"]}
 
         self.assertEqual(balances["信用卡"], "-800.00")
         self.assertEqual(balances["贷记卡"], "600.00")
         totals = {item["card_type"]: item["balance"] for item in result["institution_totals"]}
         self.assertEqual(totals, {"信用卡": "-800.00", "贷记卡": "600.00"})
+
+    def test_credit_card_pdf_balance_is_not_used_without_email_statement(self) -> None:
+        rows = [
+            transaction(
+                "credit-pdf",
+                "2016-01-01 09:00:00",
+                "outflow",
+                "10",
+                balance="-9000",
+                card_type="信用卡",
+            )
+        ]
+
+        result = build_bank_opening_balances(rows, cutoff="2016-01-01 10:00:00")
+        account = result["accounts"][0]
+
+        self.assertEqual(account["status"], "missing")
+        self.assertIsNone(account["balance"])
+        self.assertIn("PDF 流水余额不作为欠款", account["warnings"][0])
+
+    def test_negative_email_amount_due_becomes_credit_balance_not_debt(self) -> None:
+        statement_balances = [
+            {
+                "bank_key": "icbc",
+                "bank_name": "工商银行",
+                "card_type": "信用卡",
+                "account_tail": "5670",
+                "account_identity": "icbc:credit:monthly_statement",
+                "statement_date": "2016-01-01",
+                "currency": "JPY",
+                "amount_due": "-5000",
+                "net_balance": "5000",
+                "credit_balance": "5000",
+                "statement_balance_sha256": "c" * 64,
+                "source_records": [{"source_type": "email_statement_summary"}],
+            }
+        ]
+
+        result = build_bank_opening_balances(
+            [],
+            cutoff="2016-01-01 23:59:59",
+            statement_balances=statement_balances,
+        )
+        account = result["accounts"][0]
+
+        self.assertEqual(account["balance"], "0.00")
+        self.assertEqual(account["credit_balance"], "5000.00")
+        self.assertEqual(account["anchor"]["anchor_type"], "email_statement_amount_due")
+
+    def test_shared_credit_cards_are_grouped_by_statement_account(self) -> None:
+        rows = [
+            transaction(
+                "main",
+                "2016-01-02 09:00:00",
+                "outflow",
+                "100",
+                balance="-100",
+                bank_key="icbc",
+                bank_name="工商银行",
+                account_tail="2481",
+                card_type="信用卡",
+            ),
+            transaction(
+                "supplementary",
+                "2016-01-03 09:00:00",
+                "outflow",
+                "50",
+                balance="-150",
+                bank_key="icbc",
+                bank_name="工商银行",
+                account_tail="0789",
+                card_type="信用卡",
+            ),
+        ]
+        statement_balances = [
+            {
+                "bank_key": "icbc",
+                "bank_name": "工商银行",
+                "account_tail": "5670",
+                "account_identity": "icbc:credit:monthly_statement",
+                "statement_date": "2016-01-04",
+                "currency": "CNY",
+                "amount_due": "150",
+                "net_balance": "-150",
+                "credit_balance": "0",
+                "source_records": [{"source_type": "email_statement_summary"}],
+            }
+        ]
+
+        result = build_bank_opening_balances(
+            rows,
+            cutoff="2016-01-01 10:00:00",
+            statement_balances=statement_balances,
+        )
+
+        self.assertEqual(len(result["accounts"]), 1)
+        self.assertEqual(result["accounts"][0]["account_tail"], "5670")
+        self.assertEqual(result["accounts"][0]["balance"], "0.00")
+        self.assertEqual(result["accounts"][0]["transactions_applied"], 2)
 
     def test_zero_balance_is_a_valid_observation(self) -> None:
         rows = [transaction("zero", "2015-01-01 10:00:00", "inflow", "1", balance="0")]
@@ -230,6 +349,58 @@ class BankOpeningBalanceTests(unittest.TestCase):
             self.assertTrue(output.is_file())
             self.assertEqual(summary["cutoff"], "2017-02-03 04:05:06")
             self.assertEqual(summary["output"], str(output))
+
+    def test_standalone_workflow_reads_credit_statement_sidecar(self) -> None:
+        credit_pdf = transaction(
+            "credit-pdf",
+            "2016-01-01 09:00:00",
+            "outflow",
+            "100",
+            balance="-9999",
+            bank_key="icbc",
+            bank_name="工商银行",
+            account_tail="2481",
+            card_type="信用卡",
+        )
+        statement_balance = {
+            "bank_key": "icbc",
+            "bank_name": "工商银行",
+            "account_tail": "5670",
+            "account_identity": "icbc:credit:monthly_statement",
+            "statement_date": "2016-01-01",
+            "currency": "CNY",
+            "amount_due": "300",
+            "net_balance": "-300",
+            "credit_balance": "0",
+            "source_records": [{"source_type": "email_statement_summary"}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            input_path = root / "input.jsonl"
+            input_path.write_text(json.dumps(credit_pdf, ensure_ascii=False) + "\n", encoding="utf-8")
+            sidecar = root / "statement_balances.json"
+            sidecar.write_text(
+                json.dumps([statement_balance], ensure_ascii=False),
+                encoding="utf-8",
+            )
+            ctx = AppContext(
+                project_root=root,
+                config={"bank_opening_balance": {"output_filename": "opening.json"}},
+                entry_name="test",
+            )
+
+            summary = run(
+                ctx,
+                input_path,
+                "output",
+                cutoff="2016-01-01 23:59:59",
+                statement_balances_path=sidecar,
+            )
+            payload = json.loads((root / "output/opening.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(summary["accounts_available"], 1)
+        self.assertEqual(payload["accounts"][0]["balance"], "-300.00")
+        self.assertEqual(payload["accounts"][0]["account_tail"], "5670")
 
     def test_rejects_invalid_cutoff_and_output_filename(self) -> None:
         with self.assertRaisesRegex(ValueError, "ISO 日期时间"):

@@ -9,7 +9,10 @@ from unittest.mock import Mock, patch
 
 from openpyxl import Workbook
 
-from flows.modules.bank_email_parsers import parse_bank_email
+from flows.modules.bank_email_parsers import (
+    parse_bank_email,
+    parse_icbc_credit_statement_balances,
+)
 from flows.modules.bank_transaction_filter import filter_transactions
 from flows.modules.bank_transaction_full_review_html import write_full_review_html
 from flows.modules.financial_attachment_reader import (
@@ -21,7 +24,10 @@ from flows.modules.financial_attachment_reader import (
     read_attachment_transactions,
 )
 from flows.modules.financial_document_ai import FinancialDocumentAiFallback
-from flows.modules.financial_email_record_reader import read_email_candidate_transactions
+from flows.modules.financial_email_record_reader import (
+    read_email_candidate_transactions,
+    read_email_credit_statement_balances,
+)
 from flows.modules.llamacpp_client import LlamaCppClient
 
 
@@ -179,6 +185,82 @@ CN
         self.assertEqual(rows[0]["amount"], "800.00")
         self.assertEqual(rows[0]["currency"], "TWD")
         self.assertEqual(rows[0]["merchant"], "APPLE ASIA LLC,TAIWAN BRA")
+
+    def test_icbc_statement_amount_due_is_separate_from_limit_and_credit_balance(self) -> None:
+        text = """中国工商银行信用卡对账单
+对账单生成日 2016年01月12日
+需 还 款 明 细 （特别提示:请按照以下账户分别还款）
+卡号后四位 币种
+应还款额
+最低还款额 信用额度
+5670(牡丹贷记卡) 人民币(本位币) 1,200.00/RMB 120.00/RMB 50,000.00/RMB
+日元 -5,000.00/JPY 0.00/JPY 800,000.00/JPY
+合计 人民币(本位币) 1,200.00/RMB 120.00/RMB /
+日元 -5,000.00/JPY 0.00/JPY /
+本 期 交 易 汇 总
+---主卡明细---
+5670 2016-01-01 2016-01-01 消费 示例商户 88.00/RMB 88.00/RMB(支出)
+"""
+
+        rows = parse_icbc_credit_statement_balances(text, "2016-01-12T11:00:00+08:00")
+
+        self.assertEqual(len(rows), 2)
+        by_currency = {row["currency"]: row for row in rows}
+        self.assertEqual(by_currency["CNY"]["amount_due"], "1200.00")
+        self.assertEqual(by_currency["CNY"]["liability_balance"], "-1200.00")
+        self.assertEqual(by_currency["CNY"]["credit_balance"], "0.00")
+        self.assertEqual(by_currency["CNY"]["credit_limit"], "50000.00")
+        self.assertEqual(by_currency["JPY"]["amount_due"], "-5000.00")
+        self.assertEqual(by_currency["JPY"]["liability_balance"], "0.00")
+        self.assertEqual(by_currency["JPY"]["credit_balance"], "5000.00")
+        self.assertTrue(all(row["statement_date"] == "2016-01-12" for row in rows))
+        self.assertTrue(
+            all(row["account_identity"] == "icbc:credit:monthly_statement" for row in rows)
+        )
+
+    def test_email_reader_writes_statement_anchor_and_shared_account_tail(self) -> None:
+        text = """中国工商银行信用卡对账单
+对账单生成日 2016年01月12日
+需 还 款 明 细
+卡号后四位 币种
+应还款额
+最低还款额 信用额度
+5670(牡丹贷记卡) 人民币(本位币) 300.00/RMB 30.00/RMB 50,000.00/RMB
+本 期 交 易 汇 总
+---主卡明细---
+2481 2016-01-01 2016-01-01 消费 示例商户 88.00/RMB 88.00/RMB(支出)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            body_path = root / "statement.txt"
+            body_path.write_text(text, encoding="utf-8")
+            records_path = root / "records.jsonl"
+            records_path.write_text(
+                json.dumps(
+                    {
+                        "bank_key": "icbc",
+                        "bank_name": "工商银行",
+                        "sent_at": "2016-01-12T11:00:00+08:00",
+                        "body_text_file": str(body_path),
+                        "source_file": str(root / "statement.eml"),
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            transactions, _stats = read_email_candidate_transactions(records_path)
+            balances = read_email_credit_statement_balances(records_path)
+
+        self.assertEqual(transactions[0]["credit_account_tail"], "5670")
+        self.assertEqual(len(balances), 1)
+        self.assertEqual(balances[0]["account_identity"], "icbc:credit:monthly_statement")
+        self.assertEqual(
+            balances[0]["source_records"][0]["source_type"],
+            "email_statement_summary",
+        )
+        self.assertEqual(len(balances[0]["statement_balance_sha256"]), 64)
 
 
 class AttachmentParserTests(unittest.TestCase):

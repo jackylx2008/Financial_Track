@@ -299,8 +299,8 @@ WORKFLOWS: tuple[WorkflowSpec, ...] = (
         "bank_opening_balance",
         "银行期初余额",
         (
-            "从已归一化的银行流水计算指定时点的逐银行、逐卡片余额基准；"
-            "只读取现有 JSONL，不重新扫描 PDF，也不调用本地 AI/OCR。"
+            "从已归一化的银行流水及信用卡月度邮件结算锚点，计算指定时点的逐银行、逐卡片余额基准；"
+            "不重新扫描或 OCR PDF，也不调用本地 AI。"
         ),
         (
             FieldSpec(

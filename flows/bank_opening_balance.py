@@ -33,6 +33,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--output-dir", default="processed_data/normalized")
     parser.add_argument(
+        "--statement-balances",
+        default="processed_data/normalized/bank_credit_statement_balances.json",
+        help="信用卡月度邮件结算锚点 JSON",
+    )
+    parser.add_argument(
         "--cutoff",
         default=None,
         help="余额基准日期时间；留空时使用 config.yaml，例如 2016-01-01 10:00:00",
@@ -44,7 +49,13 @@ def main() -> int:
     args = parse_args()
     configure_utf8_stdio()
     ctx = bootstrap_context(__file__, args.config)
-    run(ctx, args.input, args.output_dir, cutoff=args.cutoff)
+    run(
+        ctx,
+        args.input,
+        args.output_dir,
+        cutoff=args.cutoff,
+        statement_balances_path=args.statement_balances,
+    )
     return 0
 
 

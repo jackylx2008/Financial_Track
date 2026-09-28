@@ -11,7 +11,10 @@ from flows.modules.financial_attachment_reader import (
     read_attachment_transactions,
     read_standalone_bank_transactions,
 )
-from flows.modules.financial_email_record_reader import read_email_candidate_transactions
+from flows.modules.financial_email_record_reader import (
+    read_email_candidate_transactions,
+    read_email_credit_statement_balances,
+)
 from flows.modules.bank_transaction_deduper import dedupe_transactions
 from flows.modules.bank_transaction_filter import filter_transactions
 from flows.modules.bank_transaction_full_review_html import write_full_review_html
@@ -22,6 +25,7 @@ from flows.modules.transaction_traceability import (
     apply_record_traceability,
     assign_flow_hashes,
     enrich_bank_source_provenance,
+    enrich_source_file_hashes,
     write_history,
 )
 from flows.workflows.large_fund_trace import generate as generate_large_fund_trace
@@ -59,6 +63,7 @@ def run(
     )
     standalone_transactions, standalone_stats = read_standalone_bank_transactions(standalone_root)
     email_transactions, email_stats = read_email_candidate_transactions(email_records_file)
+    statement_balances = read_email_credit_statement_balances(email_records_file)
     raw_transactions = email_transactions + attachment_transactions + standalone_transactions
     raw_transactions_before_source_selection = len(raw_transactions)
     raw_transactions, source_selection_stats = exclude_selected_sources(
@@ -86,12 +91,18 @@ def run(
     payment_review_html_path = output_path / "payment_transactions_full_review.html"
     unresolved_path = output_path / "email_normalization_unresolved.json"
     history_path = output_path / "bank_transactions_history.jsonl"
+    statement_balances_path = output_path / "bank_credit_statement_balances.json"
     previous_transactions = _read_jsonl(jsonl_path)
     source_hash_stats = enrich_bank_source_provenance(
         deduped_transactions,
         ctx.project_root,
         email_records_file,
         attachment_manifest_file,
+    )
+    enrich_source_file_hashes(statement_balances, ctx.project_root)
+    statement_balances_path.write_text(
+        json.dumps(statement_balances, ensure_ascii=False, indent=2),
+        encoding="utf-8",
     )
     flow_hash_stats = assign_flow_hashes(deduped_transactions, "transaction_id")
     trace_stats, superseded = apply_record_traceability(
@@ -167,6 +178,7 @@ def run(
             bank_review_records,
             output_path,
             input_path=jsonl_path,
+            statement_balances=statement_balances,
         )
     unresolved_files = attachment_stats.get("unresolved_files", [])
     unresolved_path.write_text(
@@ -210,6 +222,8 @@ def run(
         "payment_review_transactions": len(payment_review_records),
         "large_fund_trace": large_fund_trace,
         "bank_opening_balance": opening_balance,
+        "credit_statement_balances": len(statement_balances),
+        "credit_statement_balances_file": str(statement_balances_path),
         "unresolved_files": len(unresolved_files),
         "unresolved_file_list": str(unresolved_path),
         "history": str(history_path),

@@ -4,9 +4,15 @@ import json
 from pathlib import Path
 from typing import Any
 
-from flows.modules.bank_email_parsers import BANK_NAMES, SUPPORTED_BANKS, parse_bank_email
+from flows.modules.bank_email_parsers import (
+    BANK_NAMES,
+    SUPPORTED_BANKS,
+    parse_bank_email,
+    parse_icbc_credit_statement_balances,
+)
 from flows.modules.bank_transaction_schema import make_transaction
 from flows.modules.financial_document_ai import FinancialDocumentAiFallback
+from flows.modules.flow_hashes import sha256_json
 
 
 def read_email_candidate_transactions(
@@ -59,6 +65,52 @@ def read_email_candidate_transactions(
     }
 
 
+def read_email_credit_statement_balances(path: Path) -> list[dict[str, Any]]:
+    """读取信用卡月度邮件结算锚点；当前只接受工行“需还款明细”的确定性版式。"""
+    if not path.exists():
+        return []
+    observations: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        body_path = Path(str(record.get("body_text_file", "")))
+        if not body_path.is_file():
+            continue
+        body_text = body_path.read_text(encoding="utf-8", errors="replace")
+        bank_key, _bank_name = _effective_bank(record, body_text)
+        if bank_key != "icbc":
+            continue
+        parsed = parse_icbc_credit_statement_balances(
+            body_text,
+            str(record.get("sent_at", "")),
+        )
+        for index, observation in enumerate(parsed, start=1):
+            observation["source_records"] = [
+                {
+                    **_email_source_record(record, index),
+                    "source_type": "email_statement_summary",
+                }
+            ]
+            observation["statement_balance_sha256"] = sha256_json(
+                {
+                    key: value
+                    for key, value in observation.items()
+                    if key not in {"raw_line", "source_records", "statement_balance_sha256"}
+                }
+            )
+            observations.append(observation)
+    observations.sort(
+        key=lambda item: (
+            str(item.get("statement_date", "")),
+            str(item.get("bank_key", "")),
+            str(item.get("account_tail", "")),
+            str(item.get("currency", "")),
+        )
+    )
+    return observations
+
+
 def _read_bank_email(record: dict[str, Any]) -> list[dict[str, Any]]:
     body_path = Path(str(record.get("body_text_file", "")))
     if not body_path.is_file():
@@ -66,6 +118,19 @@ def _read_bank_email(record: dict[str, Any]) -> list[dict[str, Any]]:
     body_text = body_path.read_text(encoding="utf-8", errors="replace")
     bank_key, bank_name = _effective_bank(record, body_text)
     candidates = parse_bank_email(bank_key, body_text, str(record.get("sent_at", "")))
+    statement_balances = (
+        parse_icbc_credit_statement_balances(body_text, str(record.get("sent_at", "")))
+        if bank_key == "icbc"
+        else []
+    )
+    credit_account_tails = {
+        str(item.get("account_tail", "")) for item in statement_balances if item.get("account_tail")
+    }
+    if len(credit_account_tails) == 1:
+        credit_account_tail = next(iter(credit_account_tails))
+        for candidate in candidates:
+            if candidate.get("card_type") == "信用卡":
+                candidate["credit_account_tail"] = credit_account_tail
     return [
         _structured_candidate_to_transaction(record, candidate, index, bank_key, bank_name)
         for index, candidate in enumerate(candidates, start=1)
@@ -97,7 +162,7 @@ def _structured_candidate_to_transaction(
         confidence=float(candidate.get("confidence", 0.75)),
         raw_record=candidate,
     )
-    for field in ("card_type", "card_role", "transaction_card_tail"):
+    for field in ("card_type", "card_role", "transaction_card_tail", "credit_account_tail"):
         if candidate.get(field):
             transaction[field] = candidate[field]
     return transaction

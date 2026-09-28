@@ -442,6 +442,9 @@ def _merge_transactions(existing: dict[str, Any], incoming: dict[str, Any]) -> d
         merged["account_tail"] = account_tails[0]
         merged["account_key"] = f"{merged.get('bank_key', 'icbc')}:shared:{','.join(account_tails)}"
         merged["shared_credit_account"] = True
+    for field in ("card_type", "card_role", "transaction_card_tail", "credit_account_tail"):
+        if not merged.get(field) and incoming.get(field):
+            merged[field] = incoming[field]
     for field in [
         "bank_name",
         "transaction_time",

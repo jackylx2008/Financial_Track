@@ -10,9 +10,9 @@ from unittest.mock import patch
 
 from flows.order_image_ai import append_terminal_summary_log
 from logging_config import (
-    LOG_MONEY_REDACTION,
     MAX_LOG_BYTES,
     get_logger,
+    mask_log_monetary_value,
     redact_log_monetary_values,
     setup_logger,
 )
@@ -108,7 +108,8 @@ class LoggingConfigTests(unittest.TestCase):
             self.assertIn("amount=88", displayed)
             self.assertNotIn("1,234.56", persisted)
             self.assertNotIn("amount=88", persisted)
-            self.assertIn(LOG_MONEY_REDACTION, persisted)
+            self.assertIn("1,***.*6", persisted)
+            self.assertIn("amount=8*", persisted)
             self.assertIn("笔数=7", persisted)
             self._close_root_handlers()
 
@@ -125,7 +126,7 @@ class LoggingConfigTests(unittest.TestCase):
 
             persisted = (root / "logs/order_image_ai.log").read_text(encoding="utf-8")
             self.assertNotIn("321.00", persisted)
-            self.assertIn(LOG_MONEY_REDACTION, persisted)
+            self.assertIn('"paid_amount": "3**.*0"', persisted)
             self.assertIn('"order_count": 1', persisted)
 
     def test_redactor_covers_currency_labels_and_keeps_dates_and_counts(self) -> None:
@@ -140,6 +141,13 @@ class LoggingConfigTests(unittest.TestCase):
             self.assertNotIn(amount, redacted)
         self.assertIn("2016-01-01 10:00:00", redacted)
         self.assertIn("订单笔数=7", redacted)
+
+    def test_money_mask_keeps_first_and_last_only_when_long_enough(self) -> None:
+        self.assertEqual(mask_log_monetary_value("1"), "1*")
+        self.assertEqual(mask_log_monetary_value("12"), "1*")
+        self.assertEqual(mask_log_monetary_value("123"), "1**")
+        self.assertEqual(mask_log_monetary_value("1234"), "1**4")
+        self.assertEqual(mask_log_monetary_value("-1,234.56"), "-1,***.*6")
 
     @staticmethod
     def _close_root_handlers() -> None:
