@@ -103,6 +103,11 @@ large_fund_trace:
   currencies: ${LARGE_FUND_TRACE_CURRENCIES_JSON:-["CNY"]}
   excluded_account_types: ${LARGE_FUND_TRACE_EXCLUDED_ACCOUNT_TYPES_JSON:-["信用卡","贷记卡","支付账户"]}
 
+bank_opening_balance:
+  enabled: ${BANK_OPENING_BALANCE_ENABLED:-true}
+  cutoff: ${BANK_OPENING_BALANCE_CUTOFF:-2015-01-01 10:00:00}
+  output_filename: ${BANK_OPENING_BALANCE_OUTPUT_FILENAME:-bank_opening_balances_2015-01-01_100000.json}
+
 financial_attachment_cracker:
   hashcat_path: ${FINANCIAL_ATTACHMENT_HASHCAT_PATH:-../hashcat/hashcat.exe}
   zip2john_path: ${FINANCIAL_ATTACHMENT_ZIP2JOHN_PATH:-../john-1.9.0-jumbo-1-win64/run/zip2john.exe}

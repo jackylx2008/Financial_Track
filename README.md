@@ -501,6 +501,7 @@ processed_data/normalized/bank_transactions_full_review.html
 processed_data/normalized/payment_transactions_full_review.html
 processed_data/normalized/large_fund_trace.json
 processed_data/normalized/large_fund_trace_review.html
+processed_data/normalized/bank_opening_balances_2015-01-01_100000.json
 processed_data/normalized/bank_transactions_history.jsonl
 processed_data/normalized/email_normalization_unresolved.json
 ```
@@ -559,6 +560,27 @@ python flows/large_fund_trace.py
 
 独立重建只读取 `bank_transactions.jsonl`，不会重新扫描 PDF，也不会调用本地 AI/OCR。生成后的 HTML 仍应
 从 GUI 打开，这样节点详情中的原始 PDF、Excel、邮件等来源链接才能通过本机安全桥接交给默认程序。
+
+### 2015 年银行期初余额基准
+
+银行归一化完成后会自动生成独立文件
+`processed_data/normalized/bank_opening_balances_2015-01-01_100000.json`，用于记录各银行账户在
+`2015-01-01 10:00:00` 的余额基准。计算优先采用基准时点之前最近的账单余额，并累计其后至基准时点的
+流水；如果只有基准时点之后的余额，则从最早余额锚点反向扣除区间流水，并明确标注“对账单覆盖完整”的
+计算前提。没有余额锚点或计算区间存在金额、方向缺失时，记录为 `missing`，不会猜测或填零。
+
+输出同时包含逐账户结果、按银行及币种汇总、缺失项目、余额锚点、参与计算的流水 ID、原始来源定位和完整
+SHA-256。按照当前业务规则，`信用卡`余额统一保存为负数，`贷记卡`余额统一保存为正数，其他卡片保留账单
+计算结果的正负号。不同币种不会相加；银行汇总存在缺失账户时会标记 `is_complete: false`。
+
+已有归一化数据可通过以下命令单独计算：
+
+```powershell
+python flows/bank_opening_balance.py
+```
+
+命令执行后会在控制台摘要和输出 JSON 的 `missing_items` 中列出未取得基准余额的银行、卡片类型、账户尾号、
+币种及原因。本功能是确定性计算，不调用本地 AI；本轮开发也不读取或运行真实财务数据。
 
 “个人银行交易完整流水清单”按“银行 + 卡片类型”展示机构，标题自动附加所读流水的最早至最新日期。
 主表包含账户尾号、卡号后4位、主/副卡、交易/入账日期、方向、精确金额、币种和来源定位；商户/对方全名、

@@ -25,6 +25,7 @@ from flows.modules.transaction_traceability import (
     write_history,
 )
 from flows.workflows.large_fund_trace import generate as generate_large_fund_trace
+from flows.workflows.bank_opening_balance import generate as generate_bank_opening_balance
 
 
 logger = logging.getLogger(__name__)
@@ -156,6 +157,17 @@ def run(
             output_path,
             input_path=jsonl_path,
         )
+    opening_balance_config = ctx.config.get("bank_opening_balance", {})
+    if not isinstance(opening_balance_config, dict):
+        raise ValueError("bank_opening_balance 配置必须是 mapping")
+    opening_balance = None
+    if as_bool(opening_balance_config.get("enabled", True)):
+        opening_balance = generate_bank_opening_balance(
+            ctx,
+            bank_review_records,
+            output_path,
+            input_path=jsonl_path,
+        )
     unresolved_files = attachment_stats.get("unresolved_files", [])
     unresolved_path.write_text(
         json.dumps(
@@ -197,6 +209,7 @@ def run(
         "payment_review_html": payment_review_html,
         "payment_review_transactions": len(payment_review_records),
         "large_fund_trace": large_fund_trace,
+        "bank_opening_balance": opening_balance,
         "unresolved_files": len(unresolved_files),
         "unresolved_file_list": str(unresolved_path),
         "history": str(history_path),
