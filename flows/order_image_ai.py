@@ -48,6 +48,7 @@ if ROOT_PATH not in sys.path:
 
 from flows.entrypoints import bootstrap_context, print_json
 from flows.workflows.order_image_extract import run
+from logging_config import redact_log_monetary_values
 
 
 logger = logging.getLogger(__name__)
@@ -190,7 +191,7 @@ def append_terminal_summary_log(project_root: Path, summary: dict[str, object]) 
     log_path = project_root / "logs" / "order_image_ai.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    payload = json.dumps(summary, ensure_ascii=False, indent=2)
+    payload = redact_log_monetary_values(json.dumps(summary, ensure_ascii=False, indent=2))
     with log_path.open("a", encoding="utf-8") as log_file:
         log_file.write(f"\n{timestamp} - INFO - order_image_ai - Terminal result summary follows\n")
         log_file.write(payload)

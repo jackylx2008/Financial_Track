@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -17,6 +18,43 @@ DEFAULT_LOG_DIR = PROJECT_ROOT / "logs"
 LOG_FORMAT = "%(asctime)s - %(levelname)s - %(name)s - %(message)s"
 MAX_LOG_BYTES = 10 * 1024 * 1024
 LOG_BACKUP_COUNT = 5
+LOG_MONEY_REDACTION = "[金额未保存]"
+
+_MONEY_TOKEN = r"[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+_MONEY_KEY_RE = re.compile(
+    rf"(?P<prefix>"
+    rf"(?:['\"]?[\w\u4e00-\u9fff]*"
+    rf"(?:amount|balance|price|fee|debt|due|金额|余额|欠款|应还|收入|支出|退款|手续费|价格|费用|额度)"
+    rf"[\w\u4e00-\u9fff]*['\"]?\s*[:=]\s*))"
+    rf"(?P<quote>['\"]?)(?P<amount>{_MONEY_TOKEN})(?P=quote)",
+    re.IGNORECASE,
+)
+_MONEY_LABEL_RE = re.compile(
+    rf"(?P<prefix>(?:金额|余额|欠款|应还(?:款额)?|收入|支出|退款|手续费|价格|费用|额度|总额|合计|净支出|"
+    rf"最终余额|statement balance|balance due|amount due|total due)\s*(?:[:：=为]|\s)+)"
+    rf"(?P<amount>{_MONEY_TOKEN})",
+    re.IGNORECASE,
+)
+_CURRENCY_PREFIX_RE = re.compile(
+    rf"(?P<prefix>(?:CNY|RMB|USD|GBP|JPY|SGD|HKD|TWD|人民币|人民币元|美元|英镑|日元|"
+    rf"新加坡元|港币|港元|新台币|[¥￥$£])\s*[:：]?\s*)(?P<amount>{_MONEY_TOKEN})",
+    re.IGNORECASE,
+)
+_CURRENCY_SUFFIX_RE = re.compile(
+    rf"(?P<amount>{_MONEY_TOKEN})(?P<suffix>\s*/?\s*(?:CNY|RMB|USD|GBP|JPY|SGD|HKD|TWD|"
+    rf"人民币|人民币元|美元|英镑|日元|新加坡元|港币|港元|新台币|元)(?![\w]))",
+    re.IGNORECASE,
+)
+_BARE_DECIMAL_OR_GROUPED_RE = re.compile(
+    r"(?<![\w.:/\\-])[-+]?(?:\d{1,3}(?:,\d{3})+|\d+\.\d+)(?![\w.:/\\-])"
+)
+
+
+class MonetaryRedactingFormatter(logging.Formatter):
+    """仅对持久化日志遮蔽金额，不改变控制台和 GUI 显示。"""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_log_monetary_values(super().format(record))
 
 
 def setup_logger(
@@ -48,7 +86,7 @@ def setup_logger(
         backupCount=LOG_BACKUP_COUNT,
         encoding="utf-8",
     )
-    file_handler.setFormatter(formatter)
+    file_handler.setFormatter(MonetaryRedactingFormatter(LOG_FORMAT))
     root_logger.addHandler(file_handler)
     return root_logger
 
@@ -76,6 +114,28 @@ def _resolve_log_path(
 def get_logger(name: str | None = None) -> logging.Logger:
     """返回使用项目统一 handler 的 logger。"""
     return logging.getLogger(name)
+
+
+def redact_log_monetary_values(value: object) -> str:
+    """删除待写入磁盘日志的金额值，同时保留字段名、币种和其他上下文。"""
+    text = str(value)
+    text = _MONEY_KEY_RE.sub(
+        lambda match: f"{match.group('prefix')}{match.group('quote')}{LOG_MONEY_REDACTION}{match.group('quote')}",
+        text,
+    )
+    text = _MONEY_LABEL_RE.sub(
+        lambda match: f"{match.group('prefix')}{LOG_MONEY_REDACTION}",
+        text,
+    )
+    text = _CURRENCY_PREFIX_RE.sub(
+        lambda match: f"{match.group('prefix')}{LOG_MONEY_REDACTION}",
+        text,
+    )
+    text = _CURRENCY_SUFFIX_RE.sub(
+        lambda match: f"{LOG_MONEY_REDACTION}{match.group('suffix')}",
+        text,
+    )
+    return _BARE_DECIMAL_OR_GROUPED_RE.sub(LOG_MONEY_REDACTION, text)
 
 
 def configure_utf8_stdio() -> None:

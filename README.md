@@ -107,7 +107,7 @@ CLI 子进程运行，不阻塞 Tk 主线程；同一时间只允许一个任务
 第一步默认只执行确定性自动归一化；右侧列出未能自动提取交易的文件。“对未识别 PDF 使用本地 AI/OCR”
 默认不勾选，需要时再启用，届时才检查本地 AI 并把 PDF 页面渲染为图片进行 OCR。
 
-第三个页签“PDF 转 HTML 审核”专门预处理 `raw_data/bank` 中的银行流水 PDF。它按原 PDF 的页码、
+第四个页签“PDF 转 HTML 审核”专门预处理 `raw_data/bank` 中的银行流水 PDF。它按原 PDF 的页码、
 表格顺序、行列顺序和列宽比例生成一个可筛选的 HTML 审核集，并可从审核页调用本机默认程序打开原 PDF。
 每份 PDF 以完整 SHA-256 为键缓存；文件未变化时再次执行只复用缓存，不重复逐页提取。默认产物为：
 
@@ -196,7 +196,10 @@ logs/android_capture_windows.log
 ```
 
 GUI 启动后会创建 `logs/main.log`，界面“运行日志与实时输出”中显示的工作流输出也会同步写入该文件；
-各 CLI 子进程仍保留自己的入口日志，例如邮件流程写入 `logs/financial_email_bot.log`。
+各 CLI 子进程仍保留自己的入口日志，例如邮件流程写入 `logs/financial_email_bot.log`。金额只允许在控制台和
+GUI 实时日志窗口临时显示，写入 `logs/` 时统一替换为 `[金额未保存]`；日期、笔数、状态、文件定位和错误原因
+继续正常保存。新增日志出口必须复用 `logging_config.redact_log_monetary_values()`，不能把包含金额的终端摘要
+直接写入日志文件。
 
 `common.env`、`financial_attachment_passwords.env`、`raw_data/`、`processed_data/`、`logs/`、`vendor/` 等本地文件或运行产物不应提交到 git。
 

@@ -1,12 +1,21 @@
 from __future__ import annotations
 
+import io
 import logging
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
-from logging_config import MAX_LOG_BYTES, get_logger, setup_logger
+from flows.order_image_ai import append_terminal_summary_log
+from logging_config import (
+    LOG_MONEY_REDACTION,
+    MAX_LOG_BYTES,
+    get_logger,
+    redact_log_monetary_values,
+    setup_logger,
+)
 
 
 class LoggingConfigTests(unittest.TestCase):
@@ -79,6 +88,58 @@ class LoggingConfigTests(unittest.TestCase):
             first.unlink()
             self.assertFalse(first.exists())
             self._close_root_handlers()
+
+    def test_amount_is_visible_on_console_but_redacted_from_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            log_path = Path(directory) / "privacy.log"
+            console = io.StringIO()
+            with redirect_stderr(console):
+                setup_logger("INFO", log_path)
+                get_logger(__name__).info(
+                    "最终余额 1,234.56 人民币；amount=%s；笔数=7",
+                    "88",
+                )
+                for handler in logging.getLogger().handlers:
+                    handler.flush()
+
+            displayed = console.getvalue()
+            persisted = log_path.read_text(encoding="utf-8")
+            self.assertIn("1,234.56", displayed)
+            self.assertIn("amount=88", displayed)
+            self.assertNotIn("1,234.56", persisted)
+            self.assertNotIn("amount=88", persisted)
+            self.assertIn(LOG_MONEY_REDACTION, persisted)
+            self.assertIn("笔数=7", persisted)
+            self._close_root_handlers()
+
+    def test_direct_terminal_summary_log_redacts_structured_amounts(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            append_terminal_summary_log(
+                root,
+                {
+                    "platform": "demo",
+                    "results": [{"paid_amount": "321.00", "order_count": 1}],
+                },
+            )
+
+            persisted = (root / "logs/order_image_ai.log").read_text(encoding="utf-8")
+            self.assertNotIn("321.00", persisted)
+            self.assertIn(LOG_MONEY_REDACTION, persisted)
+            self.assertIn('"order_count": 1', persisted)
+
+    def test_redactor_covers_currency_labels_and_keeps_dates_and_counts(self) -> None:
+        source = (
+            "日期=2016-01-01 10:00:00；交易金额：500；USD 12；2,104.81/RMB；"
+            "balance=-88；订单笔数=7"
+        )
+
+        redacted = redact_log_monetary_values(source)
+
+        for amount in ("500", "12", "2,104.81", "-88"):
+            self.assertNotIn(amount, redacted)
+        self.assertIn("2016-01-01 10:00:00", redacted)
+        self.assertIn("订单笔数=7", redacted)
 
     @staticmethod
     def _close_root_handlers() -> None:
