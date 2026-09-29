@@ -90,8 +90,11 @@ def generate(
         "cutoff": result["cutoff"],
         "output": str(output_path),
         "credit_statement_source": result["credit_statement_source"],
+        "icbc_credit_statement_currencies": result["icbc_credit_statement_currencies"],
+        "icbc_credit_ignored_currencies": result["icbc_credit_ignored_currencies"],
         "available_items": [
             {
+                "bank_key": item["bank_key"],
                 "bank_name": item["bank_name"],
                 "card_type": item["card_type"],
                 "account_tail": item["account_tail"],
@@ -99,6 +102,8 @@ def generate(
                 "balance": item["balance"],
                 "credit_balance": item.get("credit_balance", "0.00"),
                 "method": item["method"],
+                "anchor": item["anchor"],
+                "calculation_details": item.get("calculation_details"),
             }
             for item in result["accounts"]
             if item["status"] == "available"
@@ -125,6 +130,18 @@ def format_human_summary(summary: dict[str, Any]) -> str:
         f"基准时间：{summary['cutoff']}",
         f"信用卡结算依据：{summary.get('credit_statement_source', '当前归一化结果中的月度邮件')}",
         (
+            "工商银行信用卡邮件币种："
+            + "、".join(summary.get("icbc_credit_statement_currencies", []))
+            if summary.get("icbc_credit_statement_currencies")
+            else "工商银行信用卡邮件币种：无"
+        ),
+        (
+            "工商银行信用卡未在该期邮件显示、未统计的币种："
+            + "、".join(summary.get("icbc_credit_ignored_currencies", []))
+            if summary.get("icbc_credit_ignored_currencies")
+            else "工商银行信用卡未在该期邮件显示、未统计的币种：无"
+        ),
+        (
             f"账户数量：共 {summary['accounts_total']} 项，"
             f"统计到 {summary['accounts_available']} 项，"
             f"未统计到 {summary['accounts_missing']} 项"
@@ -142,6 +159,8 @@ def format_human_summary(summary: dict[str, Any]) -> str:
                 f"可用/溢缴余额 {item.get('credit_balance', '0.00')}｜"
                 f"{_method_label(item['method'])}"
             )
+            if item.get("bank_key") == "icbc" and item["card_type"] == "信用卡":
+                lines.extend(_format_icbc_credit_calculation(item))
     else:
         lines.append("- 无")
 
@@ -194,6 +213,40 @@ def _log_human_summary(summary: dict[str, Any]) -> None:
             logger.warning(line)
         else:
             logger.info(line)
+
+
+def _format_icbc_credit_calculation(item: dict[str, Any]) -> list[str]:
+    anchor = item.get("anchor") or {}
+    details = item.get("calculation_details") or {}
+    if not details:
+        return []
+    lines = [
+        (
+            f"  邮件账单周期：{anchor.get('period_start', '—')} 至 "
+            f"{anchor.get('period_end', '—')}；邮件应还款额 "
+            f"{details['anchor_amount_due']} {item['currency']}；"
+            f"邮件结算净余额 {details['anchor_net_balance']} {item['currency']}"
+        ),
+        f"  反推区间流水：{len(details['transactions'])} 笔",
+    ]
+    for transaction in details["transactions"]:
+        lines.append(
+            f"  流水 {transaction['transaction_time']}｜{transaction['direction']}金额 "
+            f"{transaction['amount']} {item['currency']}｜"
+            f"流水标识 {transaction['transaction_id']}"
+        )
+    lines.append(
+        f"  区间收入金额 {details['interval_inflow']} {item['currency']}；"
+        f"区间支出金额 {details['interval_outflow']} {item['currency']}；"
+        f"区间净变动金额 {details['interval_net_change']} {item['currency']}"
+    )
+    operation = "-" if details["operation"] == "subtract" else "+"
+    lines.append(
+        f"  计算式：期初净余额 {details['final_net_balance']} {item['currency']} = "
+        f"邮件结算净余额 {details['anchor_net_balance']} {item['currency']} "
+        f"{operation} 区间净变动金额 {details['interval_net_change']} {item['currency']}"
+    )
+    return lines
 
 
 def _method_label(method: str) -> str:

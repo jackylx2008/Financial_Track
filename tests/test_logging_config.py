@@ -149,6 +149,14 @@ class LoggingConfigTests(unittest.TestCase):
         self.assertEqual(mask_log_monetary_value("1234"), "1**4")
         self.assertEqual(mask_log_monetary_value("-1,234.56"), "-1,***.*6")
 
+    def test_currency_after_masked_amount_is_not_masked_twice(self) -> None:
+        line = "邮件应还款额 300.00 CNY；区间净变动金额 -100.00 CNY"
+        redacted = redact_log_monetary_values(line)
+
+        self.assertIn("邮件应还款额 3**.*0 CNY", redacted)
+        self.assertIn("区间净变动金额 -1**.*0 CNY", redacted)
+        self.assertEqual(redact_log_monetary_values(redacted), redacted)
+
     @staticmethod
     def _close_root_handlers() -> None:
         root = logging.getLogger()

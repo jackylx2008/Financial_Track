@@ -8,6 +8,7 @@ from pathlib import Path
 from flows.context import AppContext
 from flows.modules.bank_opening_balance import build_bank_opening_balances
 from flows.workflows.bank_opening_balance import format_human_summary, generate, run
+from logging_config import redact_log_monetary_values
 
 
 def transaction(
@@ -188,8 +189,8 @@ class BankOpeningBalanceTests(unittest.TestCase):
             cutoff="2016-02-01 10:00:00",
             statement_balances=[icbc_statement],
         )
-        self.assertEqual(outside["accounts"][0]["status"], "missing")
-        self.assertIn("没有覆盖", outside["accounts"][0]["warnings"][0])
+        self.assertEqual(outside["accounts"], [])
+        self.assertEqual(outside["icbc_credit_ignored_currencies"], ["CNY"])
         legacy = {key: value for key, value in icbc_statement.items() if key not in {
             "period_start", "period_end"
         }}
@@ -198,7 +199,8 @@ class BankOpeningBalanceTests(unittest.TestCase):
             cutoff="2016-01-01 10:00:00",
             statement_balances=[legacy],
         )
-        self.assertEqual(without_period["accounts"][0]["status"], "missing")
+        self.assertEqual(without_period["accounts"], [])
+        self.assertEqual(without_period["icbc_credit_ignored_currencies"], ["CNY"])
 
     def test_negative_email_amount_due_becomes_credit_balance_not_debt(self) -> None:
         statement_balances = [
@@ -484,7 +486,22 @@ class BankOpeningBalanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             input_path = root / "input.jsonl"
-            input_path.write_text(json.dumps(credit_pdf, ensure_ascii=False) + "\n", encoding="utf-8")
+            foreign_pdf = transaction(
+                "foreign-pdf",
+                "2016-01-02 12:00:00",
+                "outflow",
+                "80",
+                bank_key="icbc",
+                bank_name="工商银行",
+                account_tail="0789",
+                card_type="信用卡",
+                currency="GBP",
+            )
+            input_path.write_text(
+                "\n".join(json.dumps(row, ensure_ascii=False) for row in (credit_pdf, foreign_pdf))
+                + "\n",
+                encoding="utf-8",
+            )
             body_path = root / "sample_body.txt"
             body_path.write_text(email_text, encoding="utf-8")
             records_path = root / "sample_records.jsonl"
@@ -516,10 +533,23 @@ class BankOpeningBalanceTests(unittest.TestCase):
             payload = json.loads((root / "output/opening.json").read_text(encoding="utf-8"))
 
         self.assertEqual(summary["accounts_available"], 1)
+        self.assertEqual(summary["icbc_credit_statement_currencies"], ["CNY"])
+        self.assertEqual(summary["icbc_credit_ignored_currencies"], ["GBP"])
+        self.assertEqual(len(payload["accounts"]), 1)
         self.assertEqual(payload["accounts"][0]["balance"], "-200.00")
         self.assertEqual(payload["accounts"][0]["transactions_applied"], 1)
         self.assertEqual(payload["accounts"][0]["anchor"]["period_end"], "2016-01-11")
         self.assertEqual(payload["credit_statement_source"], str(records_path))
+        report = format_human_summary(summary)
+        self.assertIn("邮件应还款额 300.00 CNY", report)
+        self.assertIn("流水 2016-01-01 20:00:00｜支出金额 100.00 CNY", report)
+        self.assertIn("区间净变动金额 -100.00 CNY", report)
+        self.assertIn("期初净余额 -200.00 CNY", report)
+        persisted = redact_log_monetary_values(report)
+        for amount in ("300.00", "100.00", "-100.00", "-200.00"):
+            self.assertNotIn(amount, persisted)
+        self.assertIn("邮件应还款额 3**.*0 CNY", persisted)
+        self.assertIn("2016-01-01 20:00:00", persisted)
 
     def test_rejects_invalid_cutoff_and_output_filename(self) -> None:
         with self.assertRaisesRegex(ValueError, "ISO 日期时间"):

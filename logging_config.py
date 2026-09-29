@@ -26,22 +26,22 @@ _MONEY_KEY_RE = re.compile(
     rf"(?:['\"]?[\w\u4e00-\u9fff]*"
     rf"(?:amount|balance|price|fee|debt|due|金额|余额|欠款|应还|收入|支出|退款|手续费|价格|费用|额度)"
     rf"[\w\u4e00-\u9fff]*['\"]?\s*[:=]\s*))"
-    rf"(?P<quote>['\"]?)(?P<amount>{_MONEY_TOKEN})(?P=quote)",
+    rf"(?P<quote>['\"]?)(?P<amount>{_MONEY_TOKEN})(?!\*)(?P=quote)",
     re.IGNORECASE,
 )
 _MONEY_LABEL_RE = re.compile(
     rf"(?P<prefix>(?:金额|余额|欠款|应还(?:款额)?|收入|支出|退款|手续费|价格|费用|额度|总额|合计|净支出|"
     rf"最终余额|statement balance|balance due|amount due|total due)\s*(?:[:：=为]|\s)+)"
-    rf"(?P<amount>{_MONEY_TOKEN})",
+    rf"(?P<amount>{_MONEY_TOKEN})(?!\*)",
     re.IGNORECASE,
 )
 _CURRENCY_PREFIX_RE = re.compile(
     rf"(?P<prefix>(?:CNY|RMB|USD|GBP|JPY|SGD|HKD|TWD|人民币|人民币元|美元|英镑|日元|"
-    rf"新加坡元|港币|港元|新台币|[¥￥$£])\s*[:：]?\s*)(?P<amount>{_MONEY_TOKEN})",
+    rf"新加坡元|港币|港元|新台币|[¥￥$£])\s*[:：]?\s*)(?P<amount>{_MONEY_TOKEN})(?!\*)",
     re.IGNORECASE,
 )
 _CURRENCY_SUFFIX_RE = re.compile(
-    rf"(?P<amount>{_MONEY_TOKEN})(?P<suffix>\s*/?\s*(?:CNY|RMB|USD|GBP|JPY|SGD|HKD|TWD|"
+    rf"(?<![\w.,*])(?P<amount>{_MONEY_TOKEN})(?P<suffix>\s*/?\s*(?:CNY|RMB|USD|GBP|JPY|SGD|HKD|TWD|"
     rf"人民币|人民币元|美元|英镑|日元|新加坡元|港币|港元|新台币|元)(?![\w]))",
     re.IGNORECASE,
 )

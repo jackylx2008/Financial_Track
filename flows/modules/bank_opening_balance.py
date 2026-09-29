@@ -71,13 +71,36 @@ def build_bank_opening_balances(
         )
         observation_groups[key].append(prepared)
 
+    icbc_statement_currencies = {
+        item["currency"]
+        for observations in observation_groups.values()
+        for item in observations
+        if item["bank_key"] == "icbc"
+        and item.get("period_start")
+        and item["period_start"] <= cutoff_time.date() <= item["period_end"]
+    }
+    all_keys = set(groups) | set(observation_groups)
+    ignored_icbc_currencies = sorted(
+        {
+            currency
+            for account_identity, card_type, currency in all_keys
+            if account_identity == "icbc:credit:monthly_statement"
+            and card_type == CREDIT_CARD_TYPE
+            and currency not in icbc_statement_currencies
+        }
+    )
     accounts = [
         _calculate_account_balance(
             groups.get(key, []),
             cutoff_time,
             statement_observations=observation_groups.get(key, []),
         )
-        for key in sorted(set(groups) | set(observation_groups))
+        for key in sorted(all_keys)
+        if not (
+            key[0] == "icbc:credit:monthly_statement"
+            and key[1] == CREDIT_CARD_TYPE
+            and key[2] not in icbc_statement_currencies
+        )
     ]
     missing_items = [item for item in accounts if item["status"] == "missing"]
     available = [item for item in accounts if item["status"] != "missing"]
@@ -101,6 +124,8 @@ def build_bank_opening_balances(
             "institutions_total": len({item["bank_key"] for item in accounts}),
         },
         "institution_totals": institution_totals,
+        "icbc_credit_statement_currencies": sorted(icbc_statement_currencies),
+        "icbc_credit_ignored_currencies": ignored_icbc_currencies,
         "accounts": accounts,
         "missing_items": missing_items,
     }
@@ -406,6 +431,33 @@ def _available(
             "applied_transaction_ids": [item["id"] for item in interval],
         }
     )
+    if base["card_type"] == CREDIT_CARD_TYPE:
+        inflow = sum(
+            (item["signed_amount"] for item in interval if item["signed_amount"] > 0),
+            Decimal("0"),
+        )
+        outflow = -sum(
+            (item["signed_amount"] for item in interval if item["signed_amount"] < 0),
+            Decimal("0"),
+        )
+        base["calculation_details"] = {
+            "anchor_amount_due": anchor.get("amount_due", ""),
+            "anchor_net_balance": _money(anchor["balance"]),
+            "interval_inflow": _money(inflow),
+            "interval_outflow": _money(outflow),
+            "interval_net_change": _money(inflow - outflow),
+            "final_net_balance": _money(calculated),
+            "operation": "subtract" if method == "calculated_backward_from_email_statement" else "add",
+            "transactions": [
+                {
+                    "transaction_time": item["timestamp"].isoformat(sep=" "),
+                    "direction": "收入" if item["signed_amount"] > 0 else "支出",
+                    "amount": _money(abs(item["signed_amount"])),
+                    "transaction_id": item["id"],
+                }
+                for item in interval
+            ],
+        }
     if method in {
         "calculated_backward_from_earliest_balance",
         "calculated_backward_from_email_statement",
