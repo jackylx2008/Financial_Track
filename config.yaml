@@ -106,6 +106,7 @@ large_fund_trace:
 bank_opening_balance:
   enabled: ${BANK_OPENING_BALANCE_ENABLED:-true}
   cutoff: "2016-01-01 10:00:00"
+  email_records_path: raw_data/financial_email/financial_email_records.jsonl
   output_filename: auto
 
 financial_attachment_cracker:

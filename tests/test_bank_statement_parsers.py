@@ -188,7 +188,7 @@ CN
 
     def test_icbc_statement_amount_due_is_separate_from_limit_and_credit_balance(self) -> None:
         text = """中国工商银行信用卡对账单
-对账单生成日 2016年01月12日
+账单周期 2015年12月12日 至 2016年01月11日 对账单生成日 2016年01月12日
 需 还 款 明 细 （特别提示:请按照以下账户分别还款）
 卡号后四位 币种
 应还款额
@@ -214,6 +214,8 @@ CN
         self.assertEqual(by_currency["JPY"]["liability_balance"], "0.00")
         self.assertEqual(by_currency["JPY"]["credit_balance"], "5000.00")
         self.assertTrue(all(row["statement_date"] == "2016-01-12" for row in rows))
+        self.assertTrue(all(row["period_start"] == "2015-12-12" for row in rows))
+        self.assertTrue(all(row["period_end"] == "2016-01-11" for row in rows))
         self.assertTrue(
             all(row["account_identity"] == "icbc:credit:monthly_statement" for row in rows)
         )

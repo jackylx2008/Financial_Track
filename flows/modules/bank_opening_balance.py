@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -91,7 +91,8 @@ def build_bank_opening_balances(
         },
         "methodology": (
             "借记账户采用流水余额锚点。信用卡仅采用月度邮件“应还款额”结算锚点，"
-            "PDF 只提供实际交易发生量；信用卡选择距离基准时点最近的邮件锚点并按区间流水推算。"
+            "PDF 只提供实际交易发生量；工行信用卡须选覆盖基准日期的邮件周期，"
+            "以周期末应还款额按区间流水反推。"
         ),
         "summary": {
             "accounts_total": len(accounts),
@@ -129,6 +130,20 @@ def _calculate_account_balance(
         return _missing(base, "没有可用的账单余额字段")
 
     if identity["card_type"] == CREDIT_CARD_TYPE:
+        covering = [
+            item
+            for item in observations
+            if item.get("period_start") and item["period_start"] <= cutoff.date() <= item["period_end"]
+        ]
+        if covering:
+            observations = covering
+        elif identity["bank_key"] == "icbc" or any(
+            item.get("period_start") for item in observations
+        ):
+            return _missing(
+                _base_result(identity, cutoff),
+                "指定日期没有覆盖该时点的信用卡月度邮件账单，或结算锚点缺少账单周期",
+            )
         anchor = min(
             observations,
             key=lambda item: (
@@ -290,7 +305,7 @@ def _prepare_statement_balance(
     observation: dict[str, Any],
     sequence: int,
 ) -> dict[str, Any] | None:
-    statement_date = str(observation.get("statement_date") or "").strip()
+    statement_date = str(observation.get("period_end") or observation.get("statement_date") or "").strip()
     try:
         timestamp = datetime.fromisoformat(statement_date).replace(hour=23, minute=59, second=59)
     except ValueError:
@@ -300,6 +315,16 @@ def _prepare_statement_balance(
         return None
     bank_key = str(observation.get("bank_key") or "unknown")
     account_tail = str(observation.get("account_tail") or "").strip() or "—"
+    period_start = _date(observation.get("period_start"))
+    period_end = _date(observation.get("period_end"))
+    if (observation.get("period_start") and period_start is None) or (
+        observation.get("period_end") and period_end is None
+    ):
+        return None
+    if (period_start is None) != (period_end is None):
+        return None
+    if period_start and (period_start > period_end or period_end != timestamp.date()):
+        return None
     return {
         "id": str(
             observation.get("statement_balance_sha256")
@@ -326,6 +351,8 @@ def _prepare_statement_balance(
         "anchor_type": "email_statement_amount_due",
         "amount_due": str(observation.get("amount_due") or ""),
         "credit_balance": _decimal(observation.get("credit_balance")) or Decimal("0"),
+        "period_start": period_start,
+        "period_end": period_end,
     }
 
 
@@ -455,6 +482,8 @@ def _anchor_evidence(anchor: dict[str, Any]) -> dict[str, Any]:
                 "anchor_type": anchor["anchor_type"],
                 "amount_due": anchor.get("amount_due", ""),
                 "credit_balance": _money(anchor.get("credit_balance", Decimal("0"))),
+                "period_start": anchor["period_start"].isoformat() if anchor.get("period_start") else "",
+                "period_end": anchor["period_end"].isoformat() if anchor.get("period_end") else "",
             }
         )
     return evidence
@@ -555,6 +584,13 @@ def _decimal(value: Any) -> Decimal | None:
     except InvalidOperation:
         return None
     return result if result.is_finite() else None
+
+
+def _date(value: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(value).strip())
+    except ValueError:
+        return None
 
 
 def _money(value: Decimal) -> str:

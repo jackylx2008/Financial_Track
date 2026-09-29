@@ -30,6 +30,9 @@ ICBC_STATEMENT_DETAILS_RE = re.compile(
 ICBC_STATEMENT_DATE_RE = re.compile(
     r"对账单生成日\s*(?P<year>20\d{2})年(?P<month>\d{1,2})月(?P<day>\d{1,2})日"
 )
+ICBC_PERIOD_DATE_RE = re.compile(
+    r"(?P<year>20\d{2})[-/年](?P<month>\d{1,2})[-/月](?P<day>\d{1,2})日?"
+)
 ICBC_DUE_ACCOUNT_RE = re.compile(r"^(?P<tail>\d{4})\s*\([^)]*\)\s+(?P<details>.+)$")
 ICBC_DUE_VALUE_RE = re.compile(
     r"(?P<amount>[+-]?[\d,]+(?:\.\d{1,2})?)/(?P<currency>[A-Z]{3})",
@@ -126,6 +129,7 @@ def parse_icbc_credit_statement_balances(
     if "信用卡对账单" not in body_text and "信 用 卡 对 账 单" not in body_text:
         return []
     statement_date = _icbc_statement_date(body_text, sent_at)
+    period_start, period_end = _icbc_statement_period(body_text)
     lines = [re.sub(r"\s+", " ", line).strip() for line in body_text.splitlines() if line.strip()]
     in_due_section = False
     account_tail = ""
@@ -171,6 +175,8 @@ def parse_icbc_credit_statement_balances(
                 # 副卡及历年换卡尾号只是交易维度，不拆成多个负债账户。
                 "account_identity": "icbc:credit:monthly_statement",
                 "statement_date": statement_date,
+                "period_start": period_start,
+                "period_end": period_end,
                 "currency": currency,
                 "amount_due": _statement_money(due),
                 "net_balance": _statement_money(net_balance),
@@ -202,6 +208,25 @@ def _icbc_statement_date(body_text: str, sent_at: str) -> str:
         return datetime.fromisoformat(sent_at).date().isoformat()
     except (TypeError, ValueError):
         return ""
+
+
+def _icbc_statement_period(body_text: str) -> tuple[str, str]:
+    for line in body_text.splitlines():
+        if "账单周期" not in re.sub(r"\s+", "", line):
+            continue
+        dates = ICBC_PERIOD_DATE_RE.findall(line)
+        if len(dates) < 2:
+            continue
+        try:
+            start, end = (
+                datetime(int(year), int(month), int(day)).date().isoformat()
+                for year, month, day in dates[:2]
+            )
+        except ValueError:
+            continue
+        if start <= end:
+            return start, end
+    return "", ""
 
 
 def _statement_currency(value: str) -> str:

@@ -8,6 +8,8 @@ from typing import Any
 
 from flows.context import AppContext
 from flows.modules.bank_opening_balance import build_bank_opening_balances
+from flows.modules.financial_email_record_reader import read_email_credit_statement_balances
+from flows.modules.transaction_traceability import enrich_source_file_hashes
 
 
 logger = logging.getLogger(__name__)
@@ -21,11 +23,24 @@ def run(
     *,
     cutoff: str | None = None,
     statement_balances_path: str | Path = "processed_data/normalized/bank_credit_statement_balances.json",
+    email_records_path: str | Path | None = None,
 ) -> dict[str, Any]:
     source = ctx.resolve_path(input_path)
     transactions = _read_jsonl(source)
-    statement_source = ctx.resolve_path(statement_balances_path)
-    statement_balances = _read_json_list(statement_source)
+    config = ctx.config.get("bank_opening_balance", {})
+    if not isinstance(config, dict):
+        raise ValueError("bank_opening_balance 配置必须是 mapping")
+    email_source = ctx.resolve_path(
+        email_records_path
+        or config.get("email_records_path", "raw_data/financial_email/financial_email_records.jsonl")
+    )
+    if email_source.is_file():
+        statement_balances = read_email_credit_statement_balances(email_source)
+        enrich_source_file_hashes(statement_balances, ctx.project_root)
+        statement_source = email_source
+    else:
+        statement_source = ctx.resolve_path(statement_balances_path)
+        statement_balances = _read_json_list(statement_source)
     return generate(
         ctx,
         transactions,
@@ -33,6 +48,7 @@ def run(
         input_path=source,
         cutoff=cutoff,
         statement_balances=statement_balances,
+        statement_source=statement_source if statement_balances else None,
     )
 
 
@@ -44,6 +60,7 @@ def generate(
     input_path: Path | None = None,
     cutoff: str | None = None,
     statement_balances: list[dict[str, Any]] | None = None,
+    statement_source: Path | None = None,
 ) -> dict[str, Any]:
     config = ctx.config.get("bank_opening_balance", {})
     if not isinstance(config, dict):
@@ -62,6 +79,7 @@ def generate(
         raise ValueError("bank_opening_balance.output_filename 必须是 auto 或单个 JSON 文件名")
     result["generated_at"] = datetime.now(BEIJING_TIMEZONE).isoformat(sep=" ", timespec="seconds")
     result["input"] = str(input_path) if input_path else "当前归一化结果"
+    result["credit_statement_source"] = str(statement_source) if statement_source else "无可用邮件结算锚点"
     output = ctx.resolve_path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     output_path = output / filename
@@ -71,6 +89,7 @@ def generate(
         **result["summary"],
         "cutoff": result["cutoff"],
         "output": str(output_path),
+        "credit_statement_source": result["credit_statement_source"],
         "available_items": [
             {
                 "bank_name": item["bank_name"],
@@ -104,6 +123,7 @@ def format_human_summary(summary: dict[str, Any]) -> str:
     lines = [
         "银行期初余额基准统计完成",
         f"基准时间：{summary['cutoff']}",
+        f"信用卡结算依据：{summary.get('credit_statement_source', '当前归一化结果中的月度邮件')}",
         (
             f"账户数量：共 {summary['accounts_total']} 项，"
             f"统计到 {summary['accounts_available']} 项，"
