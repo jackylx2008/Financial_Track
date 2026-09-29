@@ -510,6 +510,10 @@ processed_data/normalized/bank_transactions_history.jsonl
 processed_data/normalized/email_normalization_unresolved.json
 ```
 
+归一化目录中哪些 JSON/JSONL 应长期保留、哪些可重新生成，见
+[归一化数据保留与清理说明](docs/NORMALIZED_DATA_RETENTION.md)。尤其不要把三个
+`*_history.jsonl` 当作可重建缓存；Git 忽略 `processed_data/`，推送代码不会备份财务数据。
+
 整理过程会保留金额、方向、账户尾号和来源引用，方便回查邮件、附件、PDF 或 Excel 行。迁移完成后，这些记录应标记为 `reconciliation` 来源，只参与校验，不直接生成权威账本流水。
 
 邮件正文优先使用工商、招商、建设银行专用规则；银行身份优先按发件人和机构专名判断，避免通用的“信用卡/账单”
