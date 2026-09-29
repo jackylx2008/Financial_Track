@@ -148,7 +148,7 @@ class BankOpeningBalanceTests(unittest.TestCase):
         self.assertIsNone(account["balance"])
         self.assertIn("PDF 流水余额不作为欠款", account["warnings"][0])
 
-    def test_credit_card_requires_email_period_covering_cutoff(self) -> None:
+    def test_credit_card_uses_january_statement_even_when_cutoff_is_outside_period(self) -> None:
         rows = [
             transaction(
                 "cmb-pdf",
@@ -189,8 +189,9 @@ class BankOpeningBalanceTests(unittest.TestCase):
             cutoff="2016-02-01 10:00:00",
             statement_balances=[icbc_statement],
         )
-        self.assertEqual(outside["accounts"], [])
-        self.assertEqual(outside["icbc_credit_ignored_currencies"], ["CNY"])
+        self.assertEqual(outside["accounts"][0]["balance"], "-300.00")
+        self.assertEqual(outside["accounts"][0]["method"], "january_email_statement_snapshot")
+        self.assertEqual(outside["accounts"][0]["transactions_applied"], 0)
         legacy = {key: value for key, value in icbc_statement.items() if key not in {
             "period_start", "period_end"
         }}
@@ -199,8 +200,48 @@ class BankOpeningBalanceTests(unittest.TestCase):
             cutoff="2016-01-01 10:00:00",
             statement_balances=[legacy],
         )
-        self.assertEqual(without_period["accounts"], [])
-        self.assertEqual(without_period["icbc_credit_ignored_currencies"], ["CNY"])
+        self.assertEqual(without_period["accounts"][0]["balance"], "-300.00")
+        different_year = build_bank_opening_balances(
+            [],
+            cutoff="2017-01-01 10:00:00",
+            statement_balances=[icbc_statement],
+        )
+        self.assertEqual(different_year["accounts"], [])
+        self.assertEqual(different_year["icbc_credit_ignored_currencies"], ["CNY"])
+
+    def test_credit_card_uses_mail_month_not_statement_period_end(self) -> None:
+        january_mail = {
+            "bank_key": "icbc",
+            "bank_name": "工商银行",
+            "account_tail": "5670",
+            "statement_date": "2015-12-31",
+            "email_date": "2016-01-02",
+            "period_start": "2015-12-01",
+            "period_end": "2015-12-31",
+            "currency": "CNY",
+            "amount_due": "200",
+            "net_balance": "-200",
+        }
+        february_mail = {
+            **january_mail,
+            "statement_date": "2016-01-31",
+            "email_date": "2016-02-02",
+            "period_start": "2016-01-01",
+            "period_end": "2016-01-31",
+            "amount_due": "500",
+            "net_balance": "-500",
+        }
+
+        result = build_bank_opening_balances(
+            [],
+            cutoff="2016-01-01 10:00:00",
+            statement_balances=[january_mail, february_mail],
+        )
+
+        self.assertEqual(result["icbc_credit_statement_currencies"], ["CNY"])
+        self.assertEqual(result["accounts"][0]["balance"], "-200.00")
+        self.assertEqual(result["accounts"][0]["balance_observed_at"], "2015-12-31")
+        self.assertEqual(result["accounts"][0]["anchor"]["email_date"], "2016-01-02")
 
     def test_negative_email_amount_due_becomes_credit_balance_not_debt(self) -> None:
         statement_balances = [
@@ -283,8 +324,8 @@ class BankOpeningBalanceTests(unittest.TestCase):
 
         self.assertEqual(len(result["accounts"]), 1)
         self.assertEqual(result["accounts"][0]["account_tail"], "5670")
-        self.assertEqual(result["accounts"][0]["balance"], "0.00")
-        self.assertEqual(result["accounts"][0]["transactions_applied"], 2)
+        self.assertEqual(result["accounts"][0]["balance"], "-150.00")
+        self.assertEqual(result["accounts"][0]["transactions_applied"], 0)
 
     def test_zero_balance_is_a_valid_observation(self) -> None:
         rows = [transaction("zero", "2015-01-01 10:00:00", "inflow", "1", balance="0")]
@@ -536,20 +577,22 @@ class BankOpeningBalanceTests(unittest.TestCase):
         self.assertEqual(summary["icbc_credit_statement_currencies"], ["CNY"])
         self.assertEqual(summary["icbc_credit_ignored_currencies"], ["GBP"])
         self.assertEqual(len(payload["accounts"]), 1)
-        self.assertEqual(payload["accounts"][0]["balance"], "-200.00")
-        self.assertEqual(payload["accounts"][0]["transactions_applied"], 1)
+        self.assertEqual(payload["accounts"][0]["balance"], "-300.00")
+        self.assertEqual(payload["accounts"][0]["transactions_applied"], 0)
+        self.assertEqual(payload["accounts"][0]["balance_observed_at"], "2016-01-12")
+        self.assertEqual(payload["accounts"][0]["method"], "january_email_statement_snapshot")
         self.assertEqual(payload["accounts"][0]["anchor"]["period_end"], "2016-01-11")
         self.assertEqual(payload["credit_statement_source"], str(records_path))
         report = format_human_summary(summary)
         self.assertIn("邮件应还款额 300.00 CNY", report)
-        self.assertIn("流水 2016-01-01 20:00:00｜支出金额 100.00 CNY", report)
-        self.assertIn("区间净变动金额 -100.00 CNY", report)
-        self.assertIn("期初净余额 -200.00 CNY", report)
+        self.assertIn("一月账单负债余额 -300.00", report)
+        self.assertIn("未使用区间交易计算", report)
+        self.assertNotIn("区间净变动金额", report)
         persisted = redact_log_monetary_values(report)
-        for amount in ("300.00", "100.00", "-100.00", "-200.00"):
+        for amount in ("300.00", "-300.00"):
             self.assertNotIn(amount, persisted)
         self.assertIn("邮件应还款额 3**.*0 CNY", persisted)
-        self.assertIn("2016-01-01 20:00:00", persisted)
+        self.assertIn("2016-01-12", persisted)
 
     def test_rejects_invalid_cutoff_and_output_filename(self) -> None:
         with self.assertRaisesRegex(ValueError, "ISO 日期时间"):

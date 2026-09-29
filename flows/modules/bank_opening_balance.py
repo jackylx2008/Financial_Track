@@ -23,9 +23,8 @@ def build_bank_opening_balances(
 ) -> dict[str, Any]:
     """计算每个银行账户在指定时点的余额基准。
 
-    借记账户的余额字段被视为该笔交易完成后的余额。信用卡只使用月度邮件
-    “应还款额”作为结算锚点，PDF 中的逐笔余额不得作为信用卡欠款。若锚点
-    与基准时点不重合，则按区间流水向前或反向计算，并明确记录覆盖前提。
+    借记账户的余额字段被视为该笔交易完成后的余额。信用卡直接采用
+    基准年份一月邮件的“应还款额”结算快照，不用交易流水反推。
     """
     cutoff_time = _parse_required_datetime(cutoff, "余额基准时间")
     statement_balances = statement_balances or []
@@ -42,8 +41,12 @@ def build_bank_opening_balances(
             credit_accounts_by_bank[bank_key].add(account_tail)
 
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    icbc_transaction_currencies: set[str] = set()
     for sequence, transaction in enumerate(transactions):
         if str(transaction.get("bank_key") or "") in PAYMENT_KEYS:
+            continue
+        if str(transaction.get("bank_key") or "") == "icbc" and _card_type(transaction) == CREDIT_CARD_TYPE:
+            icbc_transaction_currencies.add(normalize_currency(transaction.get("currency")))
             continue
         prepared = _prepare_transaction(
             transaction,
@@ -76,18 +79,21 @@ def build_bank_opening_balances(
         for observations in observation_groups.values()
         for item in observations
         if item["bank_key"] == "icbc"
-        and item.get("period_start")
-        and item["period_start"] <= cutoff_time.date() <= item["period_end"]
+        and item["email_date"].year == cutoff_time.year
+        and item["email_date"].month == 1
     }
     all_keys = set(groups) | set(observation_groups)
     ignored_icbc_currencies = sorted(
-        {
-            currency
-            for account_identity, card_type, currency in all_keys
-            if account_identity == "icbc:credit:monthly_statement"
-            and card_type == CREDIT_CARD_TYPE
-            and currency not in icbc_statement_currencies
-        }
+        (
+            icbc_transaction_currencies
+            | {
+                currency
+                for account_identity, card_type, currency in all_keys
+                if account_identity == "icbc:credit:monthly_statement"
+                and card_type == CREDIT_CARD_TYPE
+            }
+        )
+        - icbc_statement_currencies
     )
     accounts = [
         _calculate_account_balance(
@@ -113,9 +119,9 @@ def build_bank_opening_balances(
             "其他卡片": "保留账单计算结果的正负号",
         },
         "methodology": (
-            "借记账户采用流水余额锚点。信用卡仅采用月度邮件“应还款额”结算锚点，"
-            "PDF 只提供实际交易发生量；工行信用卡须选覆盖基准日期的邮件周期，"
-            "以周期末应还款额按区间流水反推。"
+            "借记账户采用流水余额锚点。信用卡直接采用基准年份一月邮件的"
+            "“应还款额”结算快照，不叠加或扣回交易流水；邮件账单日期"
+            "与请求的基准时点分别记录。"
         ),
         "summary": {
             "accounts_total": len(accounts),
@@ -155,29 +161,27 @@ def _calculate_account_balance(
         return _missing(base, "没有可用的账单余额字段")
 
     if identity["card_type"] == CREDIT_CARD_TYPE:
-        covering = [
+        january_statements = [
             item
             for item in observations
-            if item.get("period_start") and item["period_start"] <= cutoff.date() <= item["period_end"]
+            if item["email_date"].year == cutoff.year
+            and item["email_date"].month == 1
         ]
-        if covering:
-            observations = covering
-        elif identity["bank_key"] == "icbc" or any(
-            item.get("period_start") for item in observations
-        ):
+        if not january_statements:
             return _missing(
                 _base_result(identity, cutoff),
-                "指定日期没有覆盖该时点的信用卡月度邮件账单，或结算锚点缺少账单周期",
+                "基准年份一月没有可用的信用卡月度邮件账单",
             )
-        anchor = min(
-            observations,
-            key=lambda item: (
-                abs((item["timestamp"] - cutoff).total_seconds()),
-                0 if item["timestamp"] <= cutoff else 1,
-            ),
-        )
+        anchor = max(january_statements, key=lambda item: (item["email_date"], item["id"]))
         base = _base_result(anchor, cutoff)
-        return _calculate_from_anchor(base, ordered, cutoff, anchor)
+        return _available(
+            base,
+            anchor["balance"],
+            "january_email_statement_snapshot",
+            "采用一月邮件账单快照；账单日期与基准时点不同，不代表该时点实时余额",
+            anchor,
+            [],
+        )
 
     base = _base_result(identity, cutoff)
     before = [item for item in observations if item["timestamp"] <= cutoff]
@@ -228,51 +232,6 @@ def _calculate_account_balance(
         calculated,
         "calculated_backward_from_earliest_balance",
         "基准时点至余额锚点的银行对账单覆盖完整，且区间内没有遗漏流水",
-        anchor,
-        interval,
-    )
-
-
-def _calculate_from_anchor(
-    base: dict[str, Any],
-    ordered: list[dict[str, Any]],
-    cutoff: datetime,
-    anchor: dict[str, Any],
-) -> dict[str, Any]:
-    if anchor["timestamp"] <= cutoff:
-        interval = [
-            item
-            for item in ordered
-            if item["timestamp"] > anchor["timestamp"] and item["timestamp"] <= cutoff
-        ]
-        invalid = [item for item in interval if item["signed_amount"] is None]
-        if invalid:
-            return _missing(base, "邮件结算锚点至基准时点之间存在金额或方向不完整的流水", invalid)
-        calculated = anchor["balance"] + sum(
-            (item["signed_amount"] for item in interval),
-            Decimal("0"),
-        )
-        method = (
-            "observed_at_cutoff"
-            if anchor["timestamp"] == cutoff and not interval
-            else "calculated_forward_from_email_statement"
-        )
-        assumption = "信用卡邮件结算日之后至基准时点的流水记录完整"
-        return _available(base, calculated, method, assumption, anchor, interval)
-
-    interval = [item for item in ordered if cutoff < item["timestamp"] <= anchor["timestamp"]]
-    invalid = [item for item in interval if item["signed_amount"] is None]
-    if invalid:
-        return _missing(base, "基准时点至邮件结算锚点之间存在金额或方向不完整的流水", invalid)
-    calculated = anchor["balance"] - sum(
-        (item["signed_amount"] for item in interval),
-        Decimal("0"),
-    )
-    return _available(
-        base,
-        calculated,
-        "calculated_backward_from_email_statement",
-        "基准时点至信用卡邮件结算日的流水记录完整",
         anchor,
         interval,
     )
@@ -330,9 +289,14 @@ def _prepare_statement_balance(
     observation: dict[str, Any],
     sequence: int,
 ) -> dict[str, Any] | None:
-    statement_date = str(observation.get("period_end") or observation.get("statement_date") or "").strip()
+    statement_date = _date(observation.get("statement_date") or observation.get("period_end"))
+    if statement_date is None:
+        return None
+    email_date = _date(observation.get("email_date")) or statement_date
     try:
-        timestamp = datetime.fromisoformat(statement_date).replace(hour=23, minute=59, second=59)
+        timestamp = datetime.fromisoformat(
+            str(observation.get("period_end") or statement_date.isoformat())
+        ).replace(hour=23, minute=59, second=59)
     except ValueError:
         return None
     balance = _decimal(observation.get("net_balance"))
@@ -357,6 +321,8 @@ def _prepare_statement_balance(
         ),
         "sequence": sequence,
         "timestamp": timestamp,
+        "statement_date": statement_date,
+        "email_date": email_date,
         "bank_key": bank_key,
         "bank_name": str(observation.get("bank_name") or bank_key),
         "account_identity": str(
@@ -415,6 +381,8 @@ def _available(
     if base["card_type"] == CREDIT_CARD_TYPE:
         normalized = min(calculated, Decimal("0"))
         credit_balance = max(calculated, Decimal("0"))
+        base["balance_observed_at"] = anchor["statement_date"].isoformat()
+        base["balance_basis"] = "january_email_statement_snapshot"
     else:
         normalized = _apply_card_sign(calculated, base["card_type"])
         credit_balance = Decimal("0")
@@ -431,38 +399,10 @@ def _available(
             "applied_transaction_ids": [item["id"] for item in interval],
         }
     )
-    if base["card_type"] == CREDIT_CARD_TYPE:
-        inflow = sum(
-            (item["signed_amount"] for item in interval if item["signed_amount"] > 0),
-            Decimal("0"),
-        )
-        outflow = -sum(
-            (item["signed_amount"] for item in interval if item["signed_amount"] < 0),
-            Decimal("0"),
-        )
-        base["calculation_details"] = {
-            "anchor_amount_due": anchor.get("amount_due", ""),
-            "anchor_net_balance": _money(anchor["balance"]),
-            "interval_inflow": _money(inflow),
-            "interval_outflow": _money(outflow),
-            "interval_net_change": _money(inflow - outflow),
-            "final_net_balance": _money(calculated),
-            "operation": "subtract" if method == "calculated_backward_from_email_statement" else "add",
-            "transactions": [
-                {
-                    "transaction_time": item["timestamp"].isoformat(sep=" "),
-                    "direction": "收入" if item["signed_amount"] > 0 else "支出",
-                    "amount": _money(abs(item["signed_amount"])),
-                    "transaction_id": item["id"],
-                }
-                for item in interval
-            ],
-        }
-    if method in {
-        "calculated_backward_from_earliest_balance",
-        "calculated_backward_from_email_statement",
-    }:
+    if method == "calculated_backward_from_earliest_balance":
         base["warnings"].append("该余额为反推值，需确认对账单从基准时点起覆盖完整")
+    if method == "january_email_statement_snapshot":
+        base["warnings"].append("信用卡余额采用一月邮件账单快照，不是基准时点实时余额")
     base["baseline_record_sha256"] = _baseline_hash(base)
     return base
 
@@ -532,6 +472,8 @@ def _anchor_evidence(anchor: dict[str, Any]) -> dict[str, Any]:
         evidence.update(
             {
                 "anchor_type": anchor["anchor_type"],
+                "statement_date": anchor["statement_date"].isoformat(),
+                "email_date": anchor["email_date"].isoformat(),
                 "amount_due": anchor.get("amount_due", ""),
                 "credit_balance": _money(anchor.get("credit_balance", Decimal("0"))),
                 "period_start": anchor["period_start"].isoformat() if anchor.get("period_start") else "",

@@ -86,6 +86,7 @@ def read_email_credit_statement_balances(path: Path) -> list[dict[str, Any]]:
             str(record.get("sent_at", "")),
         )
         for index, observation in enumerate(parsed, start=1):
+            observation["email_date"] = str(record.get("sent_at") or "")[:10]
             observation["source_records"] = [
                 {
                     **_email_source_record(record, index),

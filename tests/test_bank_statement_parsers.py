@@ -258,6 +258,7 @@ CN
         self.assertEqual(transactions[0]["credit_account_tail"], "5670")
         self.assertEqual(len(balances), 1)
         self.assertEqual(balances[0]["account_identity"], "icbc:credit:monthly_statement")
+        self.assertEqual(balances[0]["email_date"], "2016-01-12")
         self.assertEqual(
             balances[0]["source_records"][0]["source_type"],
             "email_statement_summary",
