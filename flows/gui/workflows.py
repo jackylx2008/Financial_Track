@@ -146,6 +146,13 @@ def _bank_opening_balance(values: Values) -> tuple[str, list[str]]:
     return "bank_opening_balance.py", args
 
 
+def _large_fund_trace(values: Values) -> tuple[str, list[str]]:
+    args: list[str] = []
+    _add(args, "--config", values.get("config", "config.yaml"))
+    _add(args, "--cutoff", values.get("cutoff"))
+    return "large_fund_trace.py", args
+
+
 def _pdf_html_review(values: Values) -> tuple[str, list[str]]:
     args: list[str] = []
     _add(args, "--config", values.get("config", "config.yaml"))
@@ -314,6 +321,14 @@ WORKFLOWS: tuple[WorkflowSpec, ...] = (
             ),
         ),
         _bank_opening_balance,
+        form_columns=1,
+    ),
+    WorkflowSpec(
+        "large_fund_trace",
+        "大额资金追溯",
+        "从基准余额连接后续银行流水及本人跨行转账，同时生成按比例分配、最近入账优先两种路径；包含小额支出和余额核对。",
+        (FieldSpec("cutoff", "余额基准日期时间", "datetime", "2016-01-01 10:00:00", required=True),),
+        _large_fund_trace,
         form_columns=1,
     ),
     WorkflowSpec(

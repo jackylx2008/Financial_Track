@@ -94,12 +94,17 @@ bank_transaction_review:
   refund_shading_enabled: ${BANK_TRANSACTION_REVIEW_REFUND_SHADING_ENABLED:-true}
   source_selection_file: ${BANK_SOURCE_SELECTION_FILE:-./raw_data/bank_source_selection.local.txt}
 
-# 大额资金追溯是基于同一账户资金池的解释性分配，不代表银行确认的资金因果关系。
+# 基准余额 + 全部后续流水；同时生成按比例、最近入账优先两种审核方案。
 large_fund_trace:
   enabled: ${LARGE_FUND_TRACE_ENABLED:-true}
   threshold: ${LARGE_FUND_TRACE_THRESHOLD:-50000}
-  lookback_days: ${LARGE_FUND_TRACE_LOOKBACK_DAYS:-365}
-  allocation_method: ${LARGE_FUND_TRACE_ALLOCATION_METHOD:-lifo}
+  allocation_method: ${LARGE_FUND_TRACE_ALLOCATION_METHOD:-proportional}
+  opening_balance_file: ${LARGE_FUND_TRACE_OPENING_BALANCE_FILE:-auto}
+  account_review_file: ${LARGE_FUND_TRACE_ACCOUNT_REVIEW_FILE:-raw_data/large_fund_trace_review.local.json}
+  transfer_window_days: ${LARGE_FUND_TRACE_TRANSFER_WINDOW_DAYS:-3}
+  transfer_fee_limit: ${LARGE_FUND_TRACE_TRANSFER_FEE_LIMIT:-100}
+  balance_tolerance: ${LARGE_FUND_TRACE_BALANCE_TOLERANCE:-0.01}
+  chain_min_share: ${LARGE_FUND_TRACE_CHAIN_MIN_SHARE:-0.50}
   currencies: ${LARGE_FUND_TRACE_CURRENCIES_JSON:-["CNY"]}
   excluded_account_types: ${LARGE_FUND_TRACE_EXCLUDED_ACCOUNT_TYPES_JSON:-["信用卡","贷记卡","支付账户"]}
 

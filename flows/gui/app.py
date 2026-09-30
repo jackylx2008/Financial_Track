@@ -79,7 +79,7 @@ class WorkflowPanel(ttk.Frame):
         if spec.key == "email_normalize":
             content.columnconfigure(1, weight=2)
 
-        form_title = "期初余额参数" if spec.key == "bank_opening_balance" else "自动归一化"
+        form_title = {"bank_opening_balance": "期初余额参数", "large_fund_trace": "资金追溯参数"}.get(spec.key, "自动归一化")
         form = ttk.LabelFrame(content, text=form_title, padding=10)
         form.grid(row=0, column=0, sticky="nsew", padx=(0, 8) if spec.key == "email_normalize" else 0)
         for column in range(spec.form_columns):
@@ -103,6 +103,8 @@ class WorkflowPanel(ttk.Frame):
         self.start_button.grid(row=0, column=2, padx=(0, 8))
         self.cancel_button = ttk.Button(button_row, text="取消任务", command=self.app.cancel_task, state="disabled")
         self.cancel_button.grid(row=0, column=3)
+        if spec.key == "large_fund_trace":
+            ttk.Button(button_row, text="打开双方案资金链审核", command=self.open_large_fund_trace_html).grid(row=0, column=4, padx=(8, 0))
         if spec.key == "email":
             self.icbc_source_button = ttk.Button(
                 button_row,
@@ -351,7 +353,7 @@ class WorkflowPanel(ttk.Frame):
 
     def values(self) -> dict[str, str | bool]:
         values = {key: variable.get() for key, variable in self.variables.items()}
-        if self.spec.key in {"email", "email_normalize", "bank_opening_balance"}:
+        if self.spec.key in {"email", "email_normalize", "bank_opening_balance", "large_fund_trace"}:
             values["config"] = self.app.selected_config_path()
         return values
 
@@ -498,7 +500,7 @@ class FinancialTrackApp:
                 config_key = mapping.get(field.key)
                 if config_key and section.get(config_key) not in {None, ""}:
                     return str(section[config_key])
-        if workflow_key == "bank_opening_balance" and field.key == "cutoff":
+        if workflow_key in {"bank_opening_balance", "large_fund_trace"} and field.key == "cutoff":
             section = self.config.get("bank_opening_balance", {})
             if isinstance(section, dict) and section.get("cutoff") not in {None, ""}:
                 return str(section["cutoff"])

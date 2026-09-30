@@ -1,13 +1,17 @@
+"""基于期初余额、余额校验和本人账户互转的双方案资金链。"""
+
 from __future__ import annotations
 
-import hashlib
-import json
+import re
 from collections import defaultdict
-from datetime import datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from datetime import datetime
 from typing import Any
 
 from flows.modules.bank_transaction_schema import normalize_currency
+from flows.modules.fund_trace_chains import build_chains
+from flows.modules.fund_trace_ledger import build_scenario
+from flows.modules.fund_trace_money import cents, digest, money
+from flows.modules.fund_transfer_matcher import account_digits, match_transfers
 
 
 DEFAULT_EXCLUDED_ACCOUNT_TYPES = {"信用卡", "贷记卡", "支付账户"}
@@ -17,311 +21,230 @@ def build_large_fund_trace(
     transactions: list[dict[str, Any]],
     *,
     threshold: int | float | str = 50000,
-    lookback_days: int | str = 365,
-    allocation_method: str = "lifo",
+    lookback_days: int | str | None = None,
+    allocation_method: str = "proportional",
     currencies: list[str] | None = None,
     excluded_account_types: list[str] | None = None,
+    opening_balances: dict[str, Any] | None = None,
+    cutoff: str | None = None,
+    account_review: dict[str, Any] | None = None,
+    transfer_window_days: int = 3,
+    transfer_fee_limit: int | float | str = 100,
+    balance_tolerance: int | float | str = "0.01",
+    chain_min_share: int | float | str = "0.50",
 ) -> dict[str, Any]:
-    """按账户和币种，将支出解释性地分配到此前尚未耗用的收入。
-
-    资金是可替代的，因此结果只是稳定、可复核的资金池分配模型，并不声称是
-    银行确认的资金因果关系。所有有效流水都会参与资金池计算，只有达到阈值的
-    流水进入 HTML 主清单。
-    """
-    minimum = _positive_decimal(threshold, "大额流水阈值")
-    days = _positive_int(lookback_days, "上游追溯天数")
+    minimum = _amount_setting(threshold, "大额阈值", positive=True)
+    fee_limit = _amount_setting(transfer_fee_limit, "转账手续费上限")
+    tolerance = _amount_setting(balance_tolerance, "余额核对容差")
+    if int(transfer_window_days) < 0:
+        raise ValueError("转账匹配天数不能小于零")
     method = str(allocation_method).strip().lower()
-    if method not in {"lifo", "fifo"}:
-        raise ValueError("资金分配方式只能是 lifo 或 fifo")
-    allowed_currencies = {
-        normalize_currency(value) for value in (currencies or []) if str(value).strip()
-    }
-    excluded = set(excluded_account_types or DEFAULT_EXCLUDED_ACCOUNT_TYPES)
-
-    candidates: list[dict[str, Any]] = []
-    skipped = defaultdict(int)
+    if method not in {"proportional", "lifo", "fifo"}:
+        raise ValueError("资金分配方式只能是 proportional、lifo 或 fifo")
+    baseline = opening_balances or {}
+    if cutoff and baseline.get("cutoff") and _datetime(cutoff) != _datetime(baseline["cutoff"]):
+        raise ValueError("期初余额文件与请求的基准时间不一致")
+    start = _datetime(cutoff or baseline.get("cutoff"))
+    if (cutoff or baseline.get("cutoff")) and start is None:
+        raise ValueError("无效的资金追溯基准时间")
+    review = account_review or {}
+    excluded = set(DEFAULT_EXCLUDED_ACCOUNT_TYPES if excluded_account_types is None else excluded_account_types)
+    allowed = {normalize_currency(value) for value in currencies or []}
+    rows, skipped, issues = [], defaultdict(int), []
+    aliases: dict[str, set[str]] = defaultdict(set)
+    seen = {}
     for sequence, transaction in enumerate(transactions):
-        prepared, reason = _prepare_transaction(transaction, sequence, excluded, allowed_currencies)
-        if prepared is None:
+        row, reason = _prepare(transaction, sequence, review.get("accounts", []), excluded, allowed)
+        if row is None:
             skipped[reason] += 1
             continue
-        candidates.append(prepared)
-    candidates.sort(key=lambda item: (item["timestamp"], item["sequence"], item["id"]))
-
-    pools: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
-    edges: list[dict[str, Any]] = []
-    by_id = {item["id"]: item for item in candidates}
-    for transaction in candidates:
-        key = (transaction["account_identity"], transaction["currency"])
-        if transaction["direction"] == "inflow":
-            pools[key].append(
-                {
-                    "transaction_id": transaction["id"],
-                    "timestamp": transaction["timestamp"],
-                    "remaining": transaction["amount_decimal"],
-                }
-            )
+        aliases[row["original_account_identity"]].add(row["account_identity"])
+        if row["id"] in seen:
+            if digest(transaction) != seen[row["id"]]:
+                raise ValueError("同一流水哈希对应多份不同内容，请先完成归一化去重")
+            skipped["重复流水哈希"] += 1
             continue
-
-        remaining = transaction["amount_decimal"]
-        lots = pools[key]
-        ordered_indexes = range(len(lots) - 1, -1, -1) if method == "lifo" else range(len(lots))
-        for index in ordered_indexes:
-            lot = lots[index]
-            if remaining <= 0:
-                break
-            if lot["remaining"] <= 0:
-                continue
-            age = transaction["timestamp"] - lot["timestamp"]
-            if age < timedelta(0) or age > timedelta(days=days):
-                continue
-            allocated = min(remaining, lot["remaining"])
-            lot["remaining"] -= allocated
-            remaining -= allocated
-            source = by_id[lot["transaction_id"]]
-            edges.append(
-                _make_edge(
-                    source,
-                    transaction,
-                    allocated,
-                    lot["remaining"],
-                    max(0, age.days),
-                )
-            )
-        transaction["unmatched_decimal"] = remaining
-
-    upstream: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    downstream: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for edge in edges:
-        upstream[edge["target_transaction_id"]].append(edge)
-        downstream[edge["source_transaction_id"]].append(edge)
-
-    events = []
-    for item in candidates:
-        if item["amount_decimal"] < minimum:
+        seen[row["id"]] = digest(transaction)
+        if start and row["date_precision"] == "day" and row["timestamp"].date() == start.date() and start.time().isoformat() != "00:00:00":
+            skipped["基准日缺少时分秒，无法确定先后"] += 1
+            issues.append({"transaction_id": row["id"], "reason": "基准日流水只有日期，需人工确定是否已包含在期初余额中"})
             continue
-        event = _public_transaction(item)
-        event["upstream"] = [
-            _edge_view(edge, by_id[edge["source_transaction_id"]], "source")
-            for edge in upstream.get(item["id"], [])
-        ]
-        event["downstream"] = [
-            _edge_view(edge, by_id[edge["target_transaction_id"]], "target")
-            for edge in downstream.get(item["id"], [])
-        ]
-        unmatched = item.get("unmatched_decimal", Decimal("0"))
-        event["unmatched_amount"] = _money(unmatched)
-        event["matched_amount"] = _money(item["amount_decimal"] - unmatched)
-        event["match_ratio"] = float(
-            (item["amount_decimal"] - unmatched) / item["amount_decimal"]
-        ) if item["direction"] == "outflow" else None
-        events.append(event)
-    events.sort(key=lambda item: (-Decimal(item["amount"]), item["datetime"], item["id"]))
-
+        if start and row["timestamp"] <= start:
+            skipped["已包含在基准余额的时段"] += 1
+            continue
+        rows.append(row)
+    rows.sort(key=lambda item: (item["timestamp"], item["sequence"], item["id"]))
+    opening, excluded_baselines = _opening_accounts(baseline, aliases, review.get("accounts", []), excluded, allowed, issues)
+    transfers, pending, ordered = match_transfers(
+        rows, window_days=int(transfer_window_days), fee_limit=fee_limit, review=review,
+    )
+    scenarios = {}
+    for choice in dict.fromkeys(("proportional", "lifo", method)):
+        scenarios[choice] = build_scenario(
+            ordered, opening, transfers, pending, method=choice,
+            cutoff=start.isoformat(sep=" ") if start else "未提供基准时间", tolerance=tolerance,
+        )
+    nodes = {}
+    for scenario in scenarios.values():
+        nodes.update(scenario.pop("nodes"))
+    events = [nodes[row["id"]] for row in rows if row["amount_cents"] >= minimum]
+    events.sort(key=lambda item: (-cents(item["amount"]), item["datetime"], item["id"]))
+    chains, display_links = build_chains(nodes, events, scenarios["lifo"], pending, chain_min_share)
+    for row in rows:
+        nodes[row["id"]]["scenario_analysis"] = {
+            choice: scenario["analysis"][row["id"]] for choice, scenario in scenarios.items()
+        }
     return {
-        "methodology": (
-            "同一账户、同一币种内按时间分配资金；支出优先匹配追溯窗口内尚未耗用的收入。"
-            "该结果是可复核的资金池推断，不是银行确认的资金因果关系。"
-        ),
+        "schema_version": 2,
+        "methodology": "从基准余额连续记账；本人互转连接双方流水，账户内分别按比例和最近入账优先分配。所有小额支出均参与，资金来源没有年限截断。",
         "settings": {
-            "threshold": _money(minimum),
-            "lookback_days": days,
-            "allocation_method": method,
-            "currencies": sorted(allowed_currencies),
-            "excluded_account_types": sorted(excluded),
+            "threshold": money(minimum), "cutoff": start.isoformat(sep=" ") if start else None,
+            "allocation_method": method, "methods": list(scenarios),
+            "chain_min_share": str(chain_min_share),
+            "transfer_window_days": int(transfer_window_days), "transfer_fee_limit": money(fee_limit),
+            "balance_tolerance": money(tolerance), "currencies": sorted(allowed),
+            "excluded_account_types": sorted(excluded), "legacy_lookback_ignored": lookback_days is not None,
         },
         "summary": {
-            "input_transactions": len(transactions),
-            "eligible_transactions": len(candidates),
-            "large_events": len(events),
-            "allocation_edges": len(edges),
+            "input_transactions": len(transactions), "eligible_transactions": len(rows),
+            "large_events": len(events), "allocation_edges": len(scenarios[method]["edges"]),
+            "chains": len(chains), "display_candidate_links": len(display_links),
+            "confirmed_transfers": len(transfers), "pending_transfers": len(pending),
+            "accounts_missing_baseline": sum(a["opening_status"] == "missing" for a in scenarios[method]["accounts"]),
+            "balance_mismatches": scenarios[method]["summary"]["balance_mismatches"],
             "skipped": dict(sorted(skipped.items())),
         },
-        "events": events,
-        "edges": edges,
+        "nodes": nodes, "events": events, "scenarios": scenarios,
+        "chains": chains, "display_candidate_links": display_links,
+        "transfers": transfers, "pending_transfers": pending, "issues": issues,
+        "excluded_baselines": excluded_baselines,
     }
 
 
-def _prepare_transaction(
-    transaction: dict[str, Any],
-    sequence: int,
-    excluded_types: set[str],
-    allowed_currencies: set[str],
-) -> tuple[dict[str, Any] | None, str]:
+def _prepare(transaction: dict[str, Any], sequence: int, profiles: list[dict], excluded: set, allowed: set) -> tuple[dict | None, str]:
     direction = str(transaction.get("direction") or "")
     if direction not in {"inflow", "outflow"}:
         return None, "方向未知"
-    try:
-        amount = Decimal(str(transaction.get("amount") or "").replace(",", ""))
-    except InvalidOperation:
+    amount = cents(transaction.get("amount"))
+    if amount is None or amount <= 0:
         return None, "金额无效"
-    if not amount.is_finite() or amount <= 0:
-        return None, "金额无效"
-    timestamp = _transaction_datetime(transaction)
+    date_text = str(transaction.get("transaction_time") or transaction.get("posting_date") or "")
+    timestamp = _datetime(date_text)
     if timestamp is None:
         return None, "日期无效"
     currency = normalize_currency(transaction.get("currency"))
-    if allowed_currencies and currency not in allowed_currencies:
+    if allowed and currency not in allowed:
         return None, "币种不在范围"
     account_type = _account_type(transaction)
-    if account_type in excluded_types:
+    if account_type in excluded:
         return None, f"排除{account_type}"
-    bank_key = str(transaction.get("bank_key") or "unknown")
-    if bank_key in {"alipay", "wechat"}:
+    bank = str(transaction.get("bank_key") or "unknown")
+    if bank in {"alipay", "wechat"}:
         return None, "排除支付账户"
-    account_key = str(transaction.get("account_key") or "").strip()
-    account_tail = str(transaction.get("account_tail") or "").strip()
-    if not account_key or account_key.endswith(":unknown"):
-        account_key = f"{bank_key}:{account_tail or 'unknown'}"
-    tx_id = str(
-        transaction.get("flow_hash_sha256")
-        or transaction.get("transaction_id")
-        or transaction.get("transaction_hash_sha256")
-        or ""
-    )
-    if not tx_id:
-        raw = json.dumps(transaction, ensure_ascii=False, sort_keys=True, default=str)
-        tx_id = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-    warnings = [str(value) for value in transaction.get("warnings", [])]
-    if account_key.endswith(":unknown"):
-        warnings.append("账户缺失：按同一机构的未知账户资金池推断")
+    tail = str(transaction.get("account_tail") or "").strip()
+    original = str(transaction.get("account_key") or f"{bank}:{tail or 'unknown'}")
+    identity, profile = _resolve_account(original, transaction, profiles)
+    warnings = list(transaction.get("warnings", []))
+    if original.endswith(":unknown") and not profile:
+        warnings.append("本方账号未登记：按来源文件分组，跨文件合并需人工指定")
+    numbers = set(profile.get("account_numbers", []))
+    numbers.update(re.findall(r"(?<!\d)\d{12,22}(?!\d)", str(transaction.get("account_full_name") or "")))
+    if account_digits(transaction.get("account_number")):
+        numbers.add(account_digits(transaction["account_number"]))
+    tx_id = str(transaction.get("flow_hash_sha256") or transaction.get("transaction_id") or transaction.get("transaction_hash_sha256") or digest(transaction))
     return {
-        "id": tx_id,
-        "sequence": sequence,
-        "timestamp": timestamp,
-        "datetime": timestamp.isoformat(sep=" "),
-        "direction": direction,
-        "amount_decimal": amount.copy_abs(),
-        "currency": currency,
-        "account_identity": account_key,
-        "account_tail": account_tail or "—",
-        "account_type": account_type,
-        "institution": str(transaction.get("bank_name") or bank_key),
+        "id": tx_id, "sequence": sequence, "timestamp": timestamp, "datetime": timestamp.isoformat(sep=" "),
+        "date_precision": "day" if len(date_text.strip()) <= 10 else "second", "direction": direction,
+        "amount_cents": amount, "currency": currency, "bank_key": bank,
+        "account_identity": identity, "original_account_identity": original, "account_tail": tail or "—",
+        "account_type": account_type, "institution": str(transaction.get("bank_name") or bank),
         "party": str(transaction.get("counterparty") or transaction.get("merchant") or "—"),
-        "summary": str(transaction.get("summary") or "—"),
-        "balance": str(transaction.get("balance") or "—"),
-        "channel": str(transaction.get("channel") or "—"),
-        "warnings": list(dict.fromkeys(warnings)),
+        "summary": str(transaction.get("summary") or "—"), "balance": str(transaction.get("balance") if transaction.get("balance") is not None else ""),
+        "channel": str(transaction.get("channel") or ""), "warnings": list(dict.fromkeys(warnings)),
+        "counterparty_account": str(transaction.get("counterparty_account") or ""),
+        "transaction_reference": str(transaction.get("transaction_reference") or ""),
+        "own_numbers": sorted(numbers), "holder_names": profile.get("holder_names", []),
         "source_records": transaction.get("source_records", []),
         "flow_hash_sha256": str(transaction.get("flow_hash_sha256") or ""),
         "record_fingerprint_sha256": str(transaction.get("record_fingerprint_sha256") or ""),
     }, ""
 
 
-def _transaction_datetime(transaction: dict[str, Any]) -> datetime | None:
-    for key in ("transaction_time", "posting_date"):
-        value = str(transaction.get(key) or "").strip()
-        if not value:
+def _resolve_account(original: str, transaction: dict, profiles: list[dict]) -> tuple[str, dict]:
+    sources = transaction.get("source_records", [])
+    source_names = {str(source.get("source_file") or "").replace("\\", "/") for source in sources}
+    matched = [
+        profile for profile in profiles
+        if original in profile.get("aliases", [])
+        or original == profile.get("account_id")
+        or any(str(path).replace("\\", "/") in source_names for path in profile.get("source_files", []))
+    ]
+    if len(matched) > 1:
+        raise ValueError("账户登记规则冲突：同一来源对应多个本人账户")
+    if matched:
+        if not matched[0].get("account_id"):
+            raise ValueError("账户登记缺少 account_id")
+        return str(matched[0]["account_id"]), matched[0]
+    if original.endswith(":unknown"):
+        tokens = sorted({str(source.get("source_file_sha256") or source.get("source_file") or "") for source in sources} - {""})
+        return f"{original}:source:{digest(tokens or transaction.get('transaction_id') or transaction)}", {}
+    return original, {}
+
+
+def _opening_accounts(baseline: dict, aliases: dict, profiles: list, excluded: set, allowed: set, issues: list) -> tuple[dict, list]:
+    opening, excluded_items = {}, []
+    for item in baseline.get("accounts", []):
+        currency = normalize_currency(item.get("currency"))
+        if item.get("card_type") in excluded or (allowed and currency not in allowed):
+            excluded_items.append(item)
             continue
-        try:
-            return datetime.fromisoformat(value[:19])
-        except ValueError:
+        if item.get("balance_basis") == "january_email_statement_snapshot":
+            excluded_items.append(item)
             continue
-    return None
+        original = str(item.get("account_identity") or "")
+        choices = aliases.get(original, set())
+        if len(choices) > 1:
+            issues.append({"account_identity": original, "reason": "基准余额对应多个来源账户，不能自动分配"})
+            continue
+        if choices:
+            identity = next(iter(choices))
+        else:
+            profile = next((profile for profile in profiles if original in profile.get("aliases", [])), None)
+            identity = str(profile["account_id"]) if profile else original
+        key = (identity, currency)
+        if key in opening:
+            raise ValueError("同一账户币种存在多个基准余额，请先核对账户登记")
+        opening[key] = item
+    return opening, excluded_items
+
+
+def _datetime(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).strip()[:19])
+    except (ValueError, TypeError):
+        return None
 
 
 def _account_type(transaction: dict[str, Any]) -> str:
-    explicit = str(transaction.get("card_type") or "").strip()
-    if explicit:
-        return explicit
-    bank_key = str(transaction.get("bank_key") or "")
-    if bank_key in {"bocom", "ccb", "ceb"}:
+    if transaction.get("card_type"):
+        return str(transaction["card_type"])
+    bank = transaction.get("bank_key")
+    if bank in {"bocom", "ccb", "ceb"}:
         return "借记卡"
-    if bank_key in {"alipay", "wechat"}:
+    if bank in {"alipay", "wechat"}:
         return "支付账户"
-    searchable = json.dumps(
-        {
-            "account": transaction.get("account_full_name", ""),
-            "raw": transaction.get("raw_record", {}),
-            "sources": transaction.get("source_records", []),
-        },
-        ensure_ascii=False,
-    )
+    searchable = str(transaction.get("account_full_name", "")) + str(transaction.get("raw_record", {})) + str(transaction.get("source_records", []))
     for label in ("贷记卡", "信用卡", "借记卡"):
         if label in searchable:
             return label
-    digits = "".join(value for value in str(transaction.get("account_full_name") or "") if value.isdigit())
-    if len(digits) in {15, 16} or bank_key == "cmb":
+    digits = "".join(ch for ch in str(transaction.get("account_full_name") or "") if ch.isdigit())
+    if len(digits) in {15, 16} or bank == "cmb":
         return "信用卡"
     return "借记卡" if len(digits) >= 18 else "未识别账户"
 
 
-def _make_edge(
-    source: dict[str, Any],
-    target: dict[str, Any],
-    allocated: Decimal,
-    source_remaining: Decimal,
-    age_days: int,
-) -> dict[str, Any]:
-    identity = "|".join((source["id"], target["id"], _money(allocated)))
-    return {
-        "edge_id": hashlib.sha256(identity.encode("utf-8")).hexdigest(),
-        "source_transaction_id": source["id"],
-        "target_transaction_id": target["id"],
-        "allocated_amount": _money(allocated),
-        "currency": source["currency"],
-        "age_days": age_days,
-        "source_remaining_after": _money(source_remaining),
-        "confidence": _confidence(age_days),
-    }
-
-
-def _edge_view(edge: dict[str, Any], related: dict[str, Any], role: str) -> dict[str, Any]:
-    return {
-        "edge_id": edge["edge_id"],
-        "related_transaction_id": edge[f"{role}_transaction_id"],
-        "allocated_amount": edge["allocated_amount"],
-        "currency": edge["currency"],
-        "age_days": edge["age_days"],
-        "confidence": edge["confidence"],
-        "datetime": related["datetime"],
-        "direction": related["direction"],
-        "amount": _money(related["amount_decimal"]),
-        "institution": related["institution"],
-        "account_tail": related["account_tail"],
-        "party": related["party"],
-        "summary": related["summary"],
-        "source_records": related["source_records"],
-    }
-
-
-def _public_transaction(item: dict[str, Any]) -> dict[str, Any]:
-    return {
-        key: value
-        for key, value in item.items()
-        if key not in {"timestamp", "amount_decimal", "unmatched_decimal", "sequence"}
-    } | {"amount": _money(item["amount_decimal"])}
-
-
-def _confidence(age_days: int) -> dict[str, Any]:
-    if age_days <= 7:
-        return {"score": 0.9, "label": "较高"}
-    if age_days <= 31:
-        return {"score": 0.8, "label": "中等"}
-    if age_days <= 90:
-        return {"score": 0.7, "label": "一般"}
-    return {"score": 0.6, "label": "较低"}
-
-
-def _positive_decimal(value: int | float | str, label: str) -> Decimal:
-    try:
-        result = Decimal(str(value))
-    except (InvalidOperation, ValueError) as exc:
-        raise ValueError(f"{label}必须是正数") from exc
-    if not result.is_finite() or result <= 0:
-        raise ValueError(f"{label}必须是正数")
-    return result
-
-
-def _positive_int(value: int | str, label: str) -> int:
-    try:
-        result = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"{label}必须是正整数") from exc
-    if result <= 0:
-        raise ValueError(f"{label}必须是正整数")
-    return result
-
-
-def _money(value: Decimal) -> str:
-    return format(value.quantize(Decimal("0.01")), "f")
+def _amount_setting(value: Any, label: str, *, positive: bool = False) -> int:
+    amount = cents(value)
+    if amount is None or amount < 0 or (positive and amount == 0):
+        raise ValueError(f"{label}必须是有效的{'正数' if positive else '非负数'}，最多两位小数")
+    return amount

@@ -46,7 +46,7 @@ class ReviewTitleTests(unittest.TestCase):
 class WorkflowCommandTests(unittest.TestCase):
     def test_every_workflow_builds_an_existing_entrypoint_from_defaults(self) -> None:
         project_root = Path(__file__).resolve().parents[1]
-        self.assertEqual(len(WORKFLOW_BY_KEY), 11)
+        self.assertEqual(len(WORKFLOW_BY_KEY), 12)
         for key, spec in WORKFLOW_BY_KEY.items():
             with self.subTest(workflow=key):
                 command = build_command(spec, default_values(key), project_root)
@@ -162,9 +162,17 @@ class WorkflowCommandTests(unittest.TestCase):
             "2021-02-03 04:05:06",
         )
 
-    def test_pdf_html_review_is_fourth_tab_and_uses_cache_by_default(self) -> None:
+    def test_large_fund_trace_tab_uses_the_baseline_date(self) -> None:
+        self.assertEqual(list(WORKFLOW_BY_KEY)[3], "large_fund_trace")
+        values = default_values("large_fund_trace")
+        values["cutoff"] = "2020-01-01 10:00:00"
+        command = build_command(WORKFLOW_BY_KEY["large_fund_trace"], values, Path("project"))
+        self.assertTrue(command[1].endswith("large_fund_trace.py"))
+        self.assertEqual(command[command.index("--cutoff") + 1], values["cutoff"])
+
+    def test_pdf_html_review_is_fifth_tab_and_uses_cache_by_default(self) -> None:
         keys = list(WORKFLOW_BY_KEY)
-        self.assertEqual(keys[3], "pdf_html_review")
+        self.assertEqual(keys[4], "pdf_html_review")
         values = default_values("pdf_html_review")
         command = build_command(WORKFLOW_BY_KEY["pdf_html_review"], values, Path("project"))
         self.assertTrue(command[1].endswith("pdf_to_html.py"))

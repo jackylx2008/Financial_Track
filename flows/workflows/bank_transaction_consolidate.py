@@ -161,13 +161,6 @@ def run(
     if not isinstance(large_fund_config, dict):
         raise ValueError("large_fund_trace 配置必须是 mapping")
     large_fund_trace = None
-    if large_fund_config.get("enabled", True):
-        large_fund_trace = generate_large_fund_trace(
-            ctx,
-            bank_review_records,
-            output_path,
-            input_path=jsonl_path,
-        )
     opening_balance_config = ctx.config.get("bank_opening_balance", {})
     if not isinstance(opening_balance_config, dict):
         raise ValueError("bank_opening_balance 配置必须是 mapping")
@@ -179,6 +172,14 @@ def run(
             output_path,
             input_path=jsonl_path,
             statement_balances=statement_balances,
+        )
+    if as_bool(large_fund_config.get("enabled", True)):
+        large_fund_trace = generate_large_fund_trace(
+            ctx,
+            bank_review_records,
+            output_path,
+            input_path=jsonl_path,
+            opening_balance_path=opening_balance["output"] if opening_balance else None,
         )
     unresolved_files = attachment_stats.get("unresolved_files", [])
     unresolved_path.write_text(
