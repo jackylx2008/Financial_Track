@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from flows.context import AppContext
 from flows.entrypoints import bootstrap_context
-from flows.modules.config_loader import get_cloudstation_root, load_common_env, load_config
+from flows.modules.config_loader import get_cloudstation_root, load_ai_env, load_common_env, load_config
 
 
 class ConfigLoaderTests(unittest.TestCase):
@@ -38,6 +38,68 @@ class ConfigLoaderTests(unittest.TestCase):
             with patch.dict(os.environ, {"SAMPLE_VALUE": "from-process"}, clear=True):
                 load_common_env(root)
                 self.assertEqual(os.environ["SAMPLE_VALUE"], "from-process")
+
+    def test_ai_env_overrides_common_env_but_not_process_environment(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "AI.env").write_text(
+                "LLAMACPP_BASE_URL=http://sample.invalid/v1\n"
+                "LLAMACPP_API_KEY=sample-ai-key\n"
+                "UNRELATED_SECRET=must-not-load\n",
+                encoding="utf-8",
+            )
+            (root / "common.env").write_text(
+                "LLAMACPP_BASE_URL=http://fallback.invalid/v1\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {"LLAMACPP_MODEL": "process-model"}, clear=True):
+                load_ai_env(root)
+                load_common_env(root)
+
+                self.assertEqual(os.environ["LLAMACPP_BASE_URL"], "http://sample.invalid/v1")
+                self.assertEqual(os.environ["LLAMACPP_API_KEY"], "sample-ai-key")
+                self.assertEqual(os.environ["LLAMACPP_MODEL"], "process-model")
+                self.assertNotIn("UNRELATED_SECRET", os.environ)
+
+    def test_load_config_uses_ai_env_for_llamacpp_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "AI.env").write_text(
+                "LLAMACPP_BASE_URL=http://ai-config.invalid/v1\nLLAMACPP_MODEL=sample-model\n",
+                encoding="utf-8",
+            )
+            (root / "common.env").write_text("LLAMACPP_BASE_URL=http://common.invalid/v1\n", encoding="utf-8")
+            config_path = root / "config.yaml"
+            config_path.write_text(
+                "llamacpp:\n"
+                "  base_url: ${LLAMACPP_BASE_URL:-http://default.invalid/v1}\n"
+                "  model: ${LLAMACPP_MODEL:-local-model}\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {}, clear=True):
+                config = load_config(config_path)
+
+        self.assertEqual(config["llamacpp"]["base_url"], "http://ai-config.invalid/v1")
+        self.assertEqual(config["llamacpp"]["model"], "sample-model")
+
+    def test_load_config_uses_email_authorization_code_environment_name(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "common.env").write_text(
+                "FINANCIAL_EMAIL_IMAP_AUTHORIZATION_CODE=sample-authorization-code\n",
+                encoding="utf-8",
+            )
+            config_path = root / "config.yaml"
+            config_path.write_text(
+                "financial_email:\n"
+                "  imap:\n"
+                "    password: ${FINANCIAL_EMAIL_IMAP_AUTHORIZATION_CODE:-}\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {}, clear=True):
+                config = load_config(config_path)
+
+        self.assertEqual(config["financial_email"]["imap"]["password"], "sample-authorization-code")
 
     def test_load_config_interpolates_and_coerces_values(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

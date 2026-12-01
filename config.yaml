@@ -21,15 +21,6 @@ flows:
       2016: 2
       2015: 2
 
-llamacpp:
-  base_url: ${LLAMACPP_BASE_URL:-http://127.0.0.1:8080/v1}
-  model: ${LLAMACPP_MODEL:-local-model}
-  api_key: ${LLAMACPP_API_KEY:-}
-  status_timeout_sec: ${LLAMACPP_STATUS_TIMEOUT_SEC:-3}
-  timeout_sec: ${LLAMACPP_TIMEOUT_SEC:-120}
-  max_tokens: ${LLAMACPP_MAX_TOKENS:-4096}
-  temperature: ${LLAMACPP_TEMPERATURE:-0}
-
 financial_email:
   output_dir: ${FINANCIAL_EMAIL_OUTPUT_DIR:-./raw_data/financial_email}
   mailbox: ${FINANCIAL_EMAIL_MAILBOX:-INBOX}
@@ -41,7 +32,7 @@ financial_email:
     host: ${FINANCIAL_EMAIL_IMAP_HOST:-imap.126.com}
     port: ${FINANCIAL_EMAIL_IMAP_PORT:-993}
     user: ${FINANCIAL_EMAIL_IMAP_USER:-}
-    password: ${FINANCIAL_EMAIL_IMAP_PASSWORD:-}
+    password: ${FINANCIAL_EMAIL_IMAP_AUTHORIZATION_CODE:-}
     support_email: ${FINANCIAL_EMAIL_CLIENT_SUPPORT_EMAIL:-support@example.invalid}
     client_id:
       name: FinancialTrack

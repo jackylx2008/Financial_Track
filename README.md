@@ -7,6 +7,7 @@
 - 调用外部项目提供的 OpenAI 兼容 AI 服务，对订单截图做结构化识别。
 - 采集流水邮件、准备附件密码并解密/解压账单附件，用于校验安卓 App 截图获得的流水。
 - 汇总银行流水与订单结构化结果，构建 normalized 中间层、最终 ledger 账本和人工校核 Excel。
+- 按币种构建个人资金池月度流入、流出和余额；资金余额允许为负，不将池内金额强行归属给某笔收入。
 
 本项目面向个人账号自用，不包含平台逆向接口、抓包或绕过风控逻辑。
 
@@ -14,7 +15,7 @@
 
 ```text
 Financial_Track/
-  main.py                    # 唯一根目录程序入口，启动 Tkinter GUI
+  main.py                    # 唯一根目录程序入口，启动 Tk 控制窗和本地 HTML 工作台
   logging_config.py          # 项目统一日志配置
   flows/
     *.py                     # 可独立执行的工作流入口
@@ -54,7 +55,10 @@ python flows/order_image_ai.py meituan --all --max-tokens 1024
 python flows/normalize_transactions.py
 python flows/ledger_build.py
 python flows/ledger_review_export.py
+python flows/personal_fund_pool.py
 ```
+
+个人资金池从 `2015-01-01` 开始，按各银行账户当日余额之和初始化；缺少该日余额记录的账户按 0 计入。基准日当日流水已反映在余额快照中，因此从次日开始累计现金流。本人账户互转不改变池余额，但保留在交易明细导出中。信用卡消费按发生日计入；等额消费/退款对保留交易记录但不计入池金额，退款金额不等时按两笔实际收支分别计入。按币种独立汇总，不跨币种直接求和。HTML 工作台中的“个人资金池”工作流运行完成后可打开看板，查看从起点至今天的每日余额折线及可收紧日期范围的导航条、月度汇总、基准日各账户余额和可筛选的逐笔摘要、账户、金额及计入/排除原因；命令行入口也可生成数据文件，默认产物在 `processed_data/fund_pool/`。
 
 主要数据分层：
 
@@ -72,27 +76,33 @@ processed_data/review/ledger_review.xlsx   # 按月份拆分的人工校核表
 
 ## 图形界面
 
-启动统一桌面控制台：
+启动桌面控制窗：
 
 ```powershell
 python main.py
 ```
 
-界面从上到下固定为工作流选项卡、当前参数、共享实时日志、总体进度与状态栏。底部显示外部 AI 的
-配置模型和本机接口，但 GUI 启动后不会执行心跳、模型列表查询或“你好”测试。只有实际执行 AI
-功能时才检查服务和模型是否可用，并在不可用时报告错误。
-所有耗时流程通过后台
-CLI 子进程运行，不阻塞 Tk 主线程；同一时间只允许一个任务。GUI 不保存或展示邮箱授权码及附件密码；
-`common.env` 只配置附件密码文件路径，破解密码按附件文件名保存在该路径对应的专用密码文件。详细规范见
-[`docs/GUI_DESIGN_REQUIREMENTS.md`](docs/GUI_DESIGN_REQUIREMENTS.md)。
+Tk 窗口只提供“启动工作台”和“退出”两个按钮。启动后由 `main.py` 托管本地 HTTP 服务并打开 HTML 工作台；首页以任务卡片进入全部工作流和全局配置。Windows 优先用 Chrome 独立窗口打开，并将新窗口定位到主显示器工作区；其他平台使用系统默认浏览器。关闭浏览器不会停止服务，点击 Tk 窗口“退出”才关闭服务；若工作流仍在运行，会先请求安全取消并等待退出。
 
-在 GUI 中获取 126 邮箱账单时，进入“邮件获取账单”页签。该页只采集并整理原始资料，不生成交易；如需扫描邮箱内
+HTML 工作台保留参数预览、路径选择、后台 CLI 子进程、共享实时日志、进度、实际耗时和安全取消。同一时间只运行一个任务。本地 AI 连接设置由 `AI.env` 提供；工作台只显示配置入口和按需连接说明，不显示服务地址、模型标识或密钥，也不会在启动时探测服务。邮箱授权码及附件密码不会在工作台显示；`common.env` 只配置其他本机差异及附件密码文件路径。界面规范见 [`docs/HTML_WORKBENCH_SPEC.md`](docs/HTML_WORKBENCH_SPEC.md) 和 [`docs/GUI_DESIGN_REQUIREMENTS.md`](docs/GUI_DESIGN_REQUIREMENTS.md)。
+
+工作台“人员资金往来”页面允许手动输入人员名称关键词，仅匹配归一化银行卡流水的对方名称字段、对方账号后四位，多个关键词可用分号分隔；排除关键词命中流水任意字段时会过滤该流水。页面可选择交易时间升序或降序。列表显示具体日期时间、本方银行/账户、对方收款账号、转入/转出方向、金额币种和流水摘要；来源 PDF 在弹窗中定位到对应页，同时显示遮挡其他文字的页面截图。若没有 PDF，则可打开来源 Excel 或其他原始文件。来源文件仅允许从 `raw_data/` 读取。
+
+人员资金往来页面基于归一化数据检索；如果原始流水文件中能看到交易、但归一化结果或页面没有该记录，应先排查上游抽取和归一化链路。可用只读诊断脚本对照工商银行 PDF 与 JSONL：
+
+```powershell
+python tests/diagnose_icbc_transfer.py --name '示例姓名' --suffix '1234' --datetime '2020-01-01 12:00:00'
+```
+
+脚本将匹配统计、原始 PDF 页码和脱敏上下文写入 `logs/diagnose_icbc_transfer.log`，不修改原始数据或归一化文件。当前已确认存在“原始 PDF 有记录、归一化结果缺少对应流水”的情况，具体丢失环节仍在排查；进度与下一步见 [`docs/UPDATE_2026-12-01_ICBC_NORMALIZATION_GAP.md`](docs/UPDATE_2026-12-01_ICBC_NORMALIZATION_GAP.md)。
+
+在 HTML 工作台中获取 126 邮箱账单时，进入“邮件获取账单”工作流。该流程只采集并整理原始资料，不生成交易；如需扫描邮箱内
 全部历史银行账单，勾选“扫描邮箱全部历史邮件（忽略日期/数量限制）”后执行。全量扫描
 会读取整个邮箱，按发件人、主题、正文和附件名称初步判断财务相关性，并仅将匹配邮件、正文和附件写入
 本机 `raw_data/financial_email/`，耗时取决于邮箱邮件数量。无论初判是否匹配，本次检查范围内的全部邮件
 都会列入 `raw_data/financial_email/financial_email_review.html`，用于人工审核误判和漏判。
 “检查起始日期”默认为 `2015-01-01`，起止日期运行前可直接修改；邮箱目录固定使用配置中的 `INBOX`，邮件、
-清单和解压路径均使用配置或 CLI 默认值。主配置文件统一在“全局配置”页选择并重新加载。
+清单和解压路径均使用配置或 CLI 默认值。主配置文件统一在“全局配置”页面选择并重新加载。
 “破解邮件附件”默认勾选，使用本地 GPU 枚举六位数字密码；取消勾选只跳过破解步骤，不影响使用已保存密码解压。
 
 同一工行信用卡账户因不同卡号或重复申请邮件生成多套内容相同的 PDF 时，可点击本页的
@@ -106,7 +116,7 @@ CLI 子进程运行，不阻塞 Tk 主线程；同一时间只允许一个任务
 第一步默认只执行确定性自动归一化；右侧列出未能自动提取交易的文件。“对未识别 PDF 使用本地 AI/OCR”
 默认不勾选，需要时再启用，届时才检查本地 AI 并把 PDF 页面渲染为图片进行 OCR。
 
-第三个页签“PDF 转 HTML 审核”专门预处理 `raw_data/bank` 中的银行流水 PDF。它按原 PDF 的页码、
+“PDF 转 HTML 审核”工作流专门预处理 `raw_data/bank` 中的银行流水 PDF。它按原 PDF 的页码、
 表格顺序、行列顺序和列宽比例生成一个可筛选的 HTML 审核集，并可从审核页调用本机默认程序打开原 PDF。
 每份 PDF 以完整 SHA-256 为键缓存；文件未变化时再次执行只复用缓存，不重复逐页提取。默认产物为：
 
@@ -169,11 +179,16 @@ pip install playwright pyyaml pyautogui pillow
 
 ## 配置、日志与本地文件
 
-项目配置入口是根目录 `config.yaml`。本机路径、账号、授权码和外部服务地址等本地差异放在 `common.env`，仓库只保留 `common.env.example` 作为模板：
+项目配置入口是根目录 `config.yaml`。常规本机路径、账号及授权码等本地差异放在被 Git 忽略的 `common.env`，仓库只保留 `common.env.example` 作为模板：
 
 ```powershell
 Copy-Item common.env.example common.env
 ```
+
+本地 AI 专用连接设置放在根目录被 Git 忽略的 `AI.env`，支持 `LLAMACPP_BASE_URL`、`LLAMACPP_MODEL`、
+`LLAMACPP_API_KEY` 等变量。进程环境变量优先于 `AI.env`，后者优先于 `common.env` 和 `config.yaml`；
+未提供时使用客户端内置默认值。
+不要把实际配置内容复制到 README 或文档。
 
 跨 Windows、macOS 或 Linux 同步开发时，不要在源码或 `config.yaml` 中写死本机绝对路径。推荐使用 `${CLOUDSTATION_ROOT}` 占位，并在 `common.env` 中配置平台变量：
 
@@ -197,7 +212,7 @@ logs/android_capture_windows.log
 GUI 启动后会创建 `logs/main.log`，界面“运行日志与实时输出”中显示的工作流输出也会同步写入该文件；
 各 CLI 子进程仍保留自己的入口日志，例如邮件流程写入 `logs/financial_email_bot.log`。
 
-`common.env`、`financial_attachment_passwords.env`、`raw_data/`、`processed_data/`、`logs/`、`vendor/` 等本地文件或运行产物不应提交到 git。
+`common.env`、`AI.env`、`financial_attachment_passwords.env`、`raw_data/`、`processed_data/`、`logs/`、`vendor/` 等本地文件或运行产物不应提交到 git。
 
 ## 开发检查
 
@@ -221,7 +236,7 @@ git diff --check
 adb devices -l
 ```
 
-App 名称、输出目录和参考滑动参数通过本机 `common.env` 的 `ANDROID_CAPTURE_APPS_JSON` 维护，不放入 `config.yaml`，增加 App 不需要增加入口脚本。本机当前配置了拼多多、美团和光大银行；启动 `python main.py` 后，在统一“安卓 App 采集”页签选择 App 和采集模式即可。
+App 名称、输出目录和参考滑动参数通过本机 `common.env` 的 `ANDROID_CAPTURE_APPS_JSON` 维护，不放入 `config.yaml`，增加 App 不需要增加入口脚本。本机当前配置了拼多多、美团和光大银行；启动 `python main.py` 后，从首页进入“安卓 App 采集”工作流并选择 App 和采集模式。
 
 GUI 是正式入口，底层统一调试入口为：
 
@@ -283,10 +298,11 @@ python flows/taobao_pdf_bot.py
 ## 外部 AI 服务自检
 
 本项目只调用其他项目已启动的 OpenAI 兼容 AI 服务，不负责安装模型、启动服务、管理 CUDA
-运行时或结束服务进程。连接默认值保留在 `config.yaml`；需要覆盖时，可由启动本项目的外部运行环境注入
-`LLAMACPP_*` 进程变量，或写入被 Git 忽略的本机 `common.env`。GUI 会异步读取健康接口和模型列表；模型
-接口需要鉴权时，应仅在本机设置 `LLAMACPP_API_KEY`。
-详细接口约定见 [`docs/EXTERNAL_AI_SERVICE.md`](docs/EXTERNAL_AI_SERVICE.md)。
+运行时或结束服务进程。客户端提供连接默认值，也可在 `config.yaml` 设置非私密默认值；本机专用连接设置应放在被 Git 忽略的 `AI.env`，
+由启动进程设置的 `LLAMACPP_*` 变量优先。工作台不显示服务地址、模型标识或密钥，也不会在空闲时探测服务；
+只在 AI 工作流执行时连接。模型接口需要鉴权时，在 `AI.env` 中设置 `LLAMACPP_API_KEY`。
+详细配置约定见 [`docs/LOCAL_AI_RUNTIME_SETUP.md`](docs/LOCAL_AI_RUNTIME_SETUP.md) 和
+[`docs/EXTERNAL_AI_SERVICE.md`](docs/EXTERNAL_AI_SERVICE.md)。
 
 外部服务需提供 `/health`、`/v1/models` 和 `/v1/chat/completions` 接口。
 
@@ -367,7 +383,7 @@ raw_data/financial_email/financial_email_review.html     # 可搜索、可筛选
 FINANCIAL_EMAIL_IMAP_HOST=imap.126.com
 FINANCIAL_EMAIL_IMAP_PORT=993
 FINANCIAL_EMAIL_IMAP_USER=your-account@126.com
-FINANCIAL_EMAIL_IMAP_PASSWORD=your-126-authorization-code
+FINANCIAL_EMAIL_IMAP_AUTHORIZATION_CODE=your-126-authorization-code
 FINANCIAL_EMAIL_CLIENT_SUPPORT_EMAIL=support@example.invalid
 FINANCIAL_EMAIL_SINCE=2015-01-01
 FINANCIAL_EMAIL_MAX_MESSAGES=200
@@ -477,7 +493,7 @@ python flows/financial_attachment_crack.py --target failed --mask "?d?d?d?d?d?d"
 
 ### 邮件数据归一化与人工审核
 
-GUI 第二个页签“邮件数据归一化”读取已下载的邮件正文和已成功解密/解压的 PDF、ZIP 内部文件：
+HTML 工作台的“邮件数据归一化”工作流读取已下载的邮件正文和已成功解密/解压的 PDF、ZIP 内部文件：
 
 ```powershell
 python flows/normalize_transactions.py --source bank

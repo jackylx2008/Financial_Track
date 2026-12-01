@@ -1,0 +1,170 @@
+.button,.field input[type=text],.field input[type=number],.field input[type=date],.field select,.config-path-row input{font-family:inherit}
+.button{font-size:12px;font-weight:700}
+.field input[type=text],.field input[type=number],.field input[type=date],.field select,.config-path-row input{font-size:13px}
+
+/* Keep the email normalization form, unresolved-file list, and live log in one desktop view. */
+body.email-normalize-page{overflow-y:hidden}
+body.email-normalize-page .app-shell{height:calc(100vh - 37px);min-height:0;padding-bottom:0;overflow:hidden}
+body.email-normalize-page .page{padding:10px 0 0}
+body.email-normalize-page .breadcrumb{margin:0 0 8px}
+body.email-normalize-page .page-heading{margin-bottom:10px;gap:12px}
+body.email-normalize-page .page-heading h1{font-size:34px}
+body.email-normalize-page .page-heading .lead{font-size:14px;line-height:1.55;margin:6px 0 0}
+body.email-normalize-page .page-heading .eyebrow{margin-bottom:4px}
+body.email-normalize-page .workbench-layout{gap:14px;align-items:stretch}
+body.email-normalize-page .panel{padding:16px 19px;border-radius:12px}
+body.email-normalize-page .panel-heading{margin-bottom:10px;gap:10px}
+body.email-normalize-page .panel-heading h2{font-size:19px}
+body.email-normalize-page .panel-heading p{font-size:12px;line-height:1.5;margin-top:4px}
+body.email-normalize-page .field-grid{gap:8px 12px}
+body.email-normalize-page .field.check-field{min-height:30px;gap:8px}
+body.email-normalize-page .field.check-field input{width:15px;height:15px}
+body.email-normalize-page .field.check-field label{font-size:12px}
+body.email-normalize-page .field small{font-size:11px;line-height:1.45;margin-top:4px}
+body.email-normalize-page .related-actions{gap:8px;margin-top:12px;padding-top:11px}
+body.email-normalize-page .related-actions .button{min-height:36px;padding:7px 12px;font-size:12px}
+body.email-normalize-page .form-actions{gap:8px;margin-top:12px;padding-top:11px}
+body.email-normalize-page .form-actions .button,
+body.email-normalize-page .unresolved-panel .button{min-height:36px;padding:7px 12px;font-size:12px}
+body.email-normalize-page .form-actions .button{min-height:36px;padding:7px 12px;font-size:12px}
+body.email-normalize-page .status-detail{gap:3px;padding:7px 0}
+body.email-normalize-page .progress-track{margin-top:10px}
+body.email-normalize-page .progress-meta{margin-top:5px}
+body.email-normalize-page .preview-box{margin-top:9px;padding:9px}
+body.email-normalize-page .unresolved-panel{margin-top:10px;padding-top:10px;padding-bottom:8px}
+body.email-normalize-page .unresolved-panel .panel-heading{align-items:center;margin-bottom:7px}
+body.email-normalize-page #unresolved-list{max-height:calc(100vh - 540px);min-height:0;overflow-y:auto;overscroll-behavior:contain}
+body.email-normalize-page .unresolved-row{grid-template-columns:minmax(75px,.7fr) minmax(60px,.55fr) minmax(120px,1.2fr) minmax(130px,1.5fr);gap:10px;padding:6px 0;font-size:11px;line-height:1.4}
+body.email-normalize-page .unresolved-panel .empty-state{padding:10px;text-align:left;font-size:12px;line-height:1.5}
+
+@media(max-height:760px) and (min-width:761px){
+  body.email-normalize-page .page-heading{margin-bottom:7px}
+  body.email-normalize-page .page-heading h1{font-size:28px}
+  body.email-normalize-page .page-heading .lead{font-size:12px}
+  body.email-normalize-page .panel{padding:12px 15px}
+  body.email-normalize-page #unresolved-list{max-height:calc(100vh - 485px)}
+  body.email-normalize-page .unresolved-row{padding:4px 0;font-size:10px}
+}
+@media(max-width:760px){
+  body.email-normalize-page{overflow-y:auto}
+  body.email-normalize-page .app-shell{height:auto;min-height:100vh;overflow:visible;padding-bottom:190px}
+  body.email-normalize-page .page{padding:16px 0 24px}
+  body.email-normalize-page .breadcrumb{margin:4px 0 12px}
+  body.email-normalize-page .page-heading{margin-bottom:14px}
+  body.email-normalize-page .workbench-layout{gap:10px}
+  body.email-normalize-page .panel{padding:13px}
+  body.email-normalize-page .page-heading h1{font-size:30px}
+  body.email-normalize-page .page-heading .lead{font-size:13px}
+  body.email-normalize-page .panel-heading h2{font-size:18px}
+  body.email-normalize-page .panel-heading p{font-size:12px}
+  body.email-normalize-page #unresolved-list{max-height:none;overflow:visible}
+  body.email-normalize-page .unresolved-row{grid-template-columns:1fr 1fr;gap:7px;padding:7px 0;font-size:11px}
+}
+
+.page-heading-tools{display:flex;align-items:center;gap:12px}
+.fund-pool-page{padding-top:18px}
+.fund-pool-heading{align-items:center;margin-bottom:16px}
+.fund-pool-heading h1{font-size:34px}
+.fund-pool-heading .lead{font-size:13px;line-height:1.55;margin-top:7px}
+.fund-pool-currencies{display:flex;gap:8px;margin:0 0 14px}
+.fund-pool-currencies .button{min-height:34px;padding:7px 14px}
+.fund-pool-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.fund-pool-kpi{min-width:0;padding:15px 17px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 5px 20px rgba(25,55,49,.035)}
+.fund-pool-kpi span{display:block;color:var(--muted);font-size:11px;margin-bottom:7px}
+.fund-pool-kpi strong{display:block;overflow-wrap:anywhere;color:var(--ink);font-size:20px;font-variant-numeric:tabular-nums}
+.fund-pool-kpi.current{border-color:#a6d8c5;background:linear-gradient(135deg,#fff,#f1faf5)}
+.fund-pool-kpi.current strong{color:var(--brand)}
+.fund-pool-chart-panel{margin-bottom:14px;padding:17px 20px}
+.fund-pool-chart-panel .panel-heading{align-items:center;margin-bottom:6px}
+.fund-pool-chart-panel .panel-heading h2,.fund-pool-lower-grid .panel-heading h2,.fund-pool-transactions-panel .panel-heading h2{font-size:19px}
+.fund-pool-chart-panel .panel-heading p,.fund-pool-lower-grid .panel-heading p,.fund-pool-transactions-panel .panel-heading p{font-size:11px;margin-top:4px}
+.fund-pool-legend{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:10px;white-space:nowrap}
+.fund-pool-legend span{display:flex;align-items:center;gap:5px}
+.fund-pool-legend i{display:inline-block;width:9px;height:9px;border-radius:2px}
+.legend-inflow{background:#42a77a}.legend-outflow{background:#dc7770}.legend-balance{width:17px!important;height:3px!important;border-radius:3px!important;background:#2773a8}
+.fund-pool-chart{width:100%;overflow-x:auto;padding:4px 0 2px}
+.fund-pool-chart svg{display:block;max-width:none}
+.chart-zero{stroke:#c6d0ca;stroke-width:1;stroke-dasharray:4 4}
+.chart-grid{stroke:#e7ede8;stroke-width:1}
+.chart-inflow{fill:#42a77a;opacity:.88}
+.chart-outflow{fill:#dc7770;opacity:.82}
+.chart-balance{fill:none;stroke:#2773a8;stroke-width:2.4;stroke-linejoin:round;stroke-linecap:round}
+.chart-axis-label,.chart-month-label{fill:#71817a;font:10px "Segoe UI","Microsoft YaHei",sans-serif}
+.chart-month{cursor:pointer;outline:none}
+.chart-month:focus .chart-inflow,.chart-month:hover .chart-inflow{fill:#087b70;opacity:1}
+.chart-month:focus .chart-outflow,.chart-month:hover .chart-outflow{fill:#b4453c;opacity:1}
+.fund-pool-lower-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(270px,.8fr);gap:14px;margin-bottom:14px;align-items:start}
+.fund-pool-lower-grid .panel,.fund-pool-transactions-panel{min-width:0;padding:16px 18px}
+.fund-pool-lower-grid .panel-heading,.fund-pool-transactions-panel .panel-heading{margin-bottom:10px}
+.fund-pool-table-wrap{width:100%;overflow:auto;border:1px solid #e7ede8;border-radius:8px;background:#fff}
+.fund-pool-table{width:100%;min-width:720px;border-collapse:collapse;font-size:11px;line-height:1.45}
+.fund-pool-table th{position:sticky;top:0;padding:8px 9px;color:#49605a;background:#f1f5f1;text-align:left;font-weight:700;white-space:nowrap}
+.fund-pool-table td{padding:7px 9px;border-top:1px solid #edf1ed;vertical-align:top;overflow-wrap:anywhere}
+.fund-pool-table td:nth-child(1),.fund-pool-table td:nth-child(4){font-variant-numeric:tabular-nums;white-space:nowrap}
+#fund-pool-month-rows tr{cursor:pointer}
+#fund-pool-month-rows tr:hover,#fund-pool-month-rows tr.selected{background:#eff8f3}
+.fund-pool-account-balances{display:grid;gap:0}
+.fund-pool-account-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:9px 0;border-top:1px solid #edf1ed}
+.fund-pool-account-row:first-child{border-top:0}
+.fund-pool-account-row span{min-width:0;overflow-wrap:anywhere;font-size:11px;font-weight:650}
+.fund-pool-account-row strong{font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fund-pool-account-row small{grid-column:1/-1;color:#74837c;font-size:10px}
+.fund-pool-filters{display:grid;grid-template-columns:minmax(130px,.7fr) minmax(150px,.8fr) minmax(220px,1.5fr);gap:10px;margin-bottom:10px}
+.fund-pool-filters label{display:grid;gap:5px;color:var(--muted);font-size:10px;font-weight:700}
+.fund-pool-filters select,.fund-pool-filters input{width:100%;height:36px;padding:0 9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);font:inherit;font-size:12px}
+.fund-pool-search{min-width:0}
+.fund-pool-transactions-table{min-width:900px}
+.fund-pool-transactions-table th:nth-child(1){width:105px}
+.fund-pool-transactions-table th:nth-child(2){width:190px}
+.fund-pool-transactions-table th:nth-child(4){width:140px;text-align:right}
+.fund-pool-transactions-table td:nth-child(4){text-align:right;font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.pool-amount-inflow{color:#26734d}.pool-amount-outflow{color:#a43333}.pool-amount-unknown{color:#a15c00}
+.fund-pool-row-status{display:inline-block;padding:3px 7px;border-radius:20px;font-size:9px;font-weight:750;white-space:nowrap}
+.fund-pool-row-status.included{color:#26734d;background:#e7f5ed}
+.fund-pool-row-status.excluded{color:#80551a;background:#fff2dd}
+.fund-pool-transactions-table td:last-child small{display:block;margin-top:4px;color:#71817a;font-size:10px;line-height:1.4}
+.fund-pool-pagination{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:10px;color:var(--muted);font-size:11px}
+.fund-pool-pagination>div{display:flex;gap:7px}
+.fund-pool-pagination .button{min-height:30px;padding:5px 9px;font-size:10px}
+.fund-pool-empty{padding:30px;text-align:center;color:var(--muted)}
+.fund-pool-chart{overflow:visible;padding:0}
+#fund-pool-balance-chart{display:block;width:100%;height:330px;overflow:visible}
+.fund-pool-chart-grid{stroke:#e7ede8;stroke-width:1}
+.fund-pool-chart-tick{stroke:#b9c9c0;stroke-width:1}
+.fund-pool-chart-label{fill:#71817a;font:10px "Segoe UI","Microsoft YaHei",sans-serif}
+.fund-pool-balance-line{fill:none;stroke:#087b70;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.fund-pool-navigator{margin:0 0 4px;padding:5px 0 0 82px}
+.fund-pool-navigator-track{position:relative;height:58px;overflow:hidden;border:1px solid #dfe8e1;border-radius:5px;background:#f4f8f5}
+#fund-pool-navigator-chart{position:absolute;inset:0;width:100%;height:100%}
+.fund-pool-navigator-line{fill:none;stroke:#77aa98;stroke-width:1.4;vector-effect:non-scaling-stroke}
+.fund-pool-navigator-selection{position:absolute;top:0;bottom:0;left:0;width:100%;border:1px solid rgba(8,123,112,.7);background:rgba(8,123,112,.13);touch-action:none;cursor:grab}
+.fund-pool-navigator-selection:active{cursor:grabbing}
+.fund-pool-navigator-selection span{position:absolute;top:0;bottom:0;width:8px;background:#087b70;cursor:ew-resize}
+.fund-pool-navigator-selection span:first-child{left:0}
+.fund-pool-navigator-selection span:last-child{right:0}
+.fund-pool-range-controls{display:grid;grid-template-columns:auto minmax(130px,1fr) minmax(130px,1fr) auto;gap:12px;align-items:center;padding-top:8px;color:var(--muted);font-size:10px}
+.fund-pool-range-controls label{display:grid;grid-template-columns:auto minmax(50px,1fr);gap:7px;align-items:center;white-space:nowrap}
+.fund-pool-range-controls input{width:100%;height:16px;accent-color:var(--brand);cursor:pointer}
+.fund-pool-range-controls strong{color:var(--ink);font-size:10px;white-space:nowrap}
+@media(max-width:1050px){.fund-pool-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.fund-pool-lower-grid{grid-template-columns:1fr}}
+@media(max-width:760px){
+  .fund-pool-heading{align-items:flex-start;flex-direction:column}
+  .fund-pool-heading h1{font-size:30px}
+  .fund-pool-heading .lead{font-size:12px}
+  .fund-pool-kpis{gap:8px}
+  .fund-pool-kpi{padding:12px}
+  .fund-pool-kpi strong{font-size:16px}
+  .fund-pool-chart-panel,.fund-pool-lower-grid .panel,.fund-pool-transactions-panel{padding:13px}
+  .fund-pool-chart-panel .panel-heading{align-items:flex-start;flex-direction:column}
+  .fund-pool-legend{flex-wrap:wrap}
+  .fund-pool-navigator{padding-left:0}
+  .fund-pool-range-controls{grid-template-columns:1fr 1fr;gap:6px 10px}
+  .fund-pool-range-controls>span{grid-column:1/-1}
+  .fund-pool-range-controls strong{grid-column:1/-1}
+  .fund-pool-filters{grid-template-columns:1fr 1fr}
+  .fund-pool-search{grid-column:1/-1}
+  .fund-pool-pagination{align-items:flex-start;flex-direction:column}
+}
+/* Person-to-person ledger and masked source preview. */
+.person-filter{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}.person-filter label{font-weight:700}.person-filter input,.person-filter select{min-width:200px;height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:#fff;color:var(--ink);font:inherit}.person-table-wrap{overflow:auto;max-height:62vh}.person-table{width:100%;border-collapse:collapse;font-size:12px}.person-table th,.person-table td{padding:10px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;min-width:78px}.person-table th{position:sticky;top:0;background:#f4f7f3;z-index:1}.person-table td:nth-child(5),.person-table td:nth-child(6){min-width:180px;max-width:300px;overflow-wrap:anywhere}.other-account{display:block;margin-top:5px;color:var(--muted)}.source-link-button{border:0;background:none;color:var(--brand);text-decoration:underline;cursor:pointer;font:inherit;white-space:normal;text-align:left;display:block;margin:2px 0}.person-direction{font-weight:700;white-space:nowrap}.person-direction.out{color:#c0392b}.person-direction.in{color:#198754}.person-direction.unknown{color:var(--muted)}.person-evidence{position:fixed;inset:3vh 3vw;margin:auto;padding:22px;width:94vw;max-width:1500px;height:94vh;max-height:94vh;overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink);box-shadow:0 20px 80px #0005}.person-evidence::backdrop{background:#10201dcc}.evidence-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.evidence-grid h3{font-size:13px}.evidence-grid img,.evidence-grid iframe{display:block;width:100%;min-height:360px;border:1px solid var(--line);border-radius:8px;background:#f4f5f2}.evidence-grid img{object-fit:contain}.evidence-grid iframe{height:72vh}.person-table-wrap .empty-state{padding:20px}
+@media(max-width:760px){.evidence-grid{grid-template-columns:1fr}.evidence-grid iframe{height:48vh}.person-filter{align-items:flex-start;flex-direction:column}.person-filter input,.person-filter select{width:100%}.person-evidence{inset:1vh 2vw;width:96vw;height:98vh;max-height:98vh;padding:14px}}

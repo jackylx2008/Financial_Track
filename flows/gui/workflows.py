@@ -193,6 +193,14 @@ def _ledger(values: Values) -> tuple[str, list[str]]:
     return "ledger_build.py", args
 
 
+def _fund_pool(values: Values) -> tuple[str, list[str]]:
+    args: list[str] = []
+    _add(args, "--config", values.get("config", "config.yaml"))
+    _add(args, "--normalized-dir", values.get("normalized_dir", "processed_data/normalized"))
+    _add(args, "--output-dir", values.get("output_dir", "processed_data/fund_pool"))
+    return "personal_fund_pool.py", args
+
+
 def _review(values: Values) -> tuple[str, list[str]]:
     layer = str(values["layer"])
     args: list[str] = []
@@ -380,6 +388,17 @@ WORKFLOWS: tuple[WorkflowSpec, ...] = (
             FieldSpec("output_dir", "Ledger 输出目录", "directory", "processed_data/ledger"),
         ),
         _ledger,
+    ),
+    WorkflowSpec(
+        "fund_pool",
+        "个人资金池",
+        "以 2015-01-01 当天银行账户余额合计作为初始池余额，按币种汇总后续现金流，池余额可正可负；本人账户互转不改变池余额，也不追踪池内现金流来自哪笔收入。",
+        (
+            FieldSpec("config", "配置文件", "file", "config.yaml", required=True),
+            FieldSpec("normalized_dir", "Normalized 目录", "directory", "processed_data/normalized"),
+            FieldSpec("output_dir", "资金池输出目录", "directory", "processed_data/fund_pool"),
+        ),
+        _fund_pool,
     ),
     WorkflowSpec(
         "review",

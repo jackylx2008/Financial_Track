@@ -15,17 +15,12 @@ def run(
     llama_config = LlamaCppConfig.from_config(ctx.config, ctx.project_root)
     client = LlamaCppClient(llama_config)
 
-    result: dict[str, Any] = {
-        "llamacpp": {
-            "base_url": llama_config.base_url,
-            "model": llama_config.model,
-        },
-    }
+    result: dict[str, Any] = {"local_ai": {"service_available": False, "model_available": False}}
 
-    health, models = client.ensure_server()
+    _health, models = client.ensure_server()
     client.assert_model_available(models)
-    result["llamacpp"]["health"] = health
-    result["llamacpp"]["available_models"] = client.model_ids(models)
+    result["local_ai"]["service_available"] = True
+    result["local_ai"]["model_available"] = True
 
     if chat:
         result["answer"] = client.chat(prompt, max_tokens=max_tokens)

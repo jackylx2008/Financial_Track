@@ -9,7 +9,7 @@ import mimetypes
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse, urlsplit, urlunsplit
+from urllib.parse import urlparse
 
 from flows.modules.config_loader import as_float, as_int
 
@@ -42,30 +42,12 @@ class LlamaCppConfig:
 def normalize_urls(base_url: str) -> tuple[str, str]:
     parsed = urlparse(base_url.rstrip("/"))
     if not parsed.scheme or not parsed.netloc:
-        raise RuntimeError(f"Invalid llamacpp.base_url: {base_url}")
+        raise RuntimeError("Invalid local AI service configuration")
 
     root_url = f"{parsed.scheme}://{parsed.netloc}"
     api_path = parsed.path.rstrip("/")
     api_url = f"{root_url}{api_path}" if api_path else root_url
     return root_url, api_url
-
-
-def safe_base_url(value: str) -> str:
-    """返回适合界面展示且不包含认证信息的服务地址。"""
-    if not value:
-        return ""
-    parsed = urlsplit(value)
-    if not parsed.scheme or not parsed.hostname:
-        return value[:120]
-    host = parsed.hostname
-    if ":" in host and not host.startswith("["):
-        host = f"[{host}]"
-    try:
-        port = parsed.port
-    except ValueError:
-        return value[:120]
-    netloc = f"{host}:{port}" if port else host
-    return urlunsplit((parsed.scheme, netloc, parsed.path.rstrip("/"), "", ""))
 
 
 def request_json(
@@ -83,8 +65,14 @@ def request_json(
         body = json.dumps(payload).encode("utf-8")
 
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(request, timeout=timeout_sec) as response:
-        content = response.read().decode("utf-8")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_sec) as response:
+            content = response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Local AI service request failed (HTTP {exc.code})") from None
+    except Exception as exc:
+        error = type(exc.reason).__name__ if isinstance(exc, urllib.error.URLError) else type(exc).__name__
+        raise RuntimeError(f"Local AI service request failed ({error})") from None
     return json.loads(content) if content else {}
 
 
@@ -95,7 +83,7 @@ class LlamaCppClient:
         self.root_url, self.api_url = normalize_urls(config.base_url)
 
     def check_health(self) -> dict[str, Any]:
-        logger.info("Checking llama.cpp health endpoint: %s/health", self.root_url)
+        logger.info("Checking local AI health endpoint")
         return request_json(
             f"{self.root_url}/health",
             timeout_sec=self.config.timeout_sec,
@@ -103,7 +91,7 @@ class LlamaCppClient:
         )
 
     def list_models(self) -> dict[str, Any]:
-        logger.info("Checking llama.cpp models endpoint: %s/models", self.api_url)
+        logger.info("Checking local AI model endpoint")
         return request_json(
             f"{self.api_url}/models",
             timeout_sec=self.config.timeout_sec,
@@ -118,11 +106,11 @@ class LlamaCppClient:
             health, models = self.check_server()
             logger.info("External AI service is available")
             return health, models
-        except Exception as exc:
+        except Exception:
             raise RuntimeError(
                 "外部 AI 服务不可用，请先在专用运行时项目中启动服务，"
-                f"并检查 llamacpp.base_url={self.config.base_url}"
-            ) from exc
+                "并检查 AI.env 中的本地连接配置"
+            ) from None
 
     def model_ids(self, models_payload: dict[str, Any]) -> list[str]:
         ids: list[str] = []
@@ -142,10 +130,9 @@ class LlamaCppClient:
             self.resolved_model = self.config.model
         elif self.config.model == "local-model" and len(model_ids) == 1:
             self.resolved_model = model_ids[0]
-            logger.info("Using the only loaded local AI model: %s", self.resolved_model)
         else:
-            raise RuntimeError(f"Configured model is not available: {self.config.model}. Available: {model_ids}")
-        logger.info("Configured llama.cpp model is available: %s", self.resolved_model)
+            raise RuntimeError("Configured local AI model is not available")
+        logger.info("Configured local AI model is available")
 
     def chat(self, prompt: str, max_tokens: int | None = None) -> str:
         payload = {

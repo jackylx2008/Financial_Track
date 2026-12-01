@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Financial Track · Local Workbench</title>
+  <link rel="stylesheet" href="/assets/workbench.css">
+  <link rel="stylesheet" href="/assets/workbench_overrides.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#home" aria-label="Financial Track 首页">
+        <span class="brand-mark" aria-hidden="true">F</span>
+        <span>Financial Track<small>个人财务工作台</small></span>
+      </a>
+      <nav class="topnav" aria-label="主导航">
+        <button class="nav-button active" data-page="home">工作台</button>
+        <button class="nav-button" data-page="config">全局配置</button>
+        <button class="nav-button" data-page="person-funds">人员资金往来</button>
+      </nav>
+      <div class="service-indicator"><span class="live-dot"></span><span>本机服务运行中</span></div>
+    </header>
+
+    <main id="main-content" tabindex="-1">
+      <section id="home-page" class="page">
+        <div class="hero">
+          <div>
+            <p class="eyebrow">PERSONAL FINANCE · LOCAL FIRST</p>
+            <h1>让每一笔财务工作<br><em>清楚、可查、有序。</em></h1>
+            <p class="hero-copy">选择一个工作流开始。采集、整理、审核和账本任务都在本机运行。</p>
+            <button class="button primary" id="browse-workflows">浏览工作流 <span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="hero-preview" aria-hidden="true">
+            <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+            <div class="preview-sheet"><span class="sheet-kicker">MONTHLY OVERVIEW</span><strong>资金流动</strong><div class="chart"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="sheet-lines"><b></b><b></b><b></b></div></div>
+            <span class="gold-dot"></span>
+          </div>
+        </div>
+        <section class="section-block" id="workflow-section">
+          <div class="section-heading"><div><p class="eyebrow">SELECT A WORKFLOW</p><h2>从这里开始</h2></div><label class="search-box"><span aria-hidden="true">⌕</span><input id="workflow-search" type="search" placeholder="查找工作流" aria-label="查找工作流"></label></div>
+          <div id="workflow-groups" class="workflow-groups" aria-live="polite"></div>
+          <div id="home-empty" class="empty-state" hidden>没有找到匹配的工作流，请换个关键词。</div>
+        </section>
+      </section>
+
+      <section id="workflow-page" class="page" hidden>
+        <div class="breadcrumb"><button class="text-button" data-page="home">工作台</button><span>/</span><span id="workflow-breadcrumb">工作流</span></div>
+        <div class="page-heading"><div><p class="eyebrow">WORKFLOW</p><h1 id="workflow-title"></h1><p id="workflow-description" class="lead"></p></div><div class="page-heading-tools"><button type="button" class="button secondary" id="show-fund-pool-report" hidden>查看资金池看板</button><div id="workflow-icon" class="icon-tile" aria-hidden="true">↗</div></div></div>
+        <div class="workbench-layout">
+          <section class="panel form-panel">
+            <div class="panel-heading"><div><h2>任务设置</h2><p>检查输入后预览命令，确认参数再开始运行。</p></div><span class="panel-step">01 / CONFIGURE</span></div>
+            <form id="workflow-form" novalidate><div id="workflow-fields" class="field-grid"></div>
+              <div id="workflow-actions" class="related-actions" hidden></div>
+              <div class="form-actions"><button type="button" class="button secondary" id="preview-button">参数预览</button><button type="submit" class="button primary" id="start-button">开始执行 <span aria-hidden="true">↗</span></button><button type="button" class="button danger" id="cancel-button" disabled>取消任务</button></div>
+            </form>
+          </section>
+          <aside class="panel context-panel"><div class="panel-heading"><div><h2>运行状态</h2><p>所有工作流共用当前任务状态和日志。</p></div><span id="status-badge" class="status-badge">就绪</span></div>
+            <div class="status-detail"><span class="detail-label">当前任务</span><strong id="active-workflow">尚未运行</strong></div>
+            <div class="status-detail"><span class="detail-label">当前步骤</span><strong id="current-object">—</strong></div>
+            <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div><div class="progress-meta"><span id="progress-label">等待开始</span><span id="elapsed-time">00:00:00</span></div>
+            <div id="preview-box" class="preview-box" hidden><div class="preview-head"><strong>命令预览</strong><button type="button" class="icon-button" id="close-preview" aria-label="关闭预览">×</button></div><code id="preview-command"></code></div>
+          </aside>
+        </div>
+        <section id="unresolved-panel" class="panel unresolved-panel" hidden><div class="panel-heading"><div><h2>未自动提取文件</h2><p>来源和失败原因供人工检查。</p></div><button class="button quiet" data-review="bank">打开银行流水审核</button></div><div id="unresolved-list"></div></section>
+      </section>
+
+      <section id="fund-pool-page" class="page fund-pool-page" hidden>
+        <div class="breadcrumb"><button class="text-button" data-page="home">工作台</button><span>/</span><button class="text-button" data-page="workflow">个人资金池任务</button><span>/</span><span>资金池看板</span></div>
+        <div class="page-heading fund-pool-heading"><div><p class="eyebrow">PERSONAL FUND POOL</p><h1>个人资金池看板</h1><p class="lead">按币种查看资金池余额和月度现金流；账户互转不改变池余额，池内流水不做收入来源归属。</p></div><button type="button" class="button secondary" data-page="workflow">返回资金池任务</button></div>
+        <div id="fund-pool-currencies" class="fund-pool-currencies" role="tablist" aria-label="选择币种"></div>
+        <div id="fund-pool-empty" class="panel fund-pool-empty" hidden>尚无个人资金池结果，请先运行个人资金池工作流。</div>
+        <div id="fund-pool-content" hidden>
+          <div id="fund-pool-kpis" class="fund-pool-kpis"></div>
+          <section class="panel fund-pool-chart-panel"><div class="panel-heading"><div><h2>资金池余额走势</h2><p id="fund-pool-chart-caption">从 2015-01-01 到今天</p></div><div class="fund-pool-legend"><span><i class="legend-balance"></i>每日余额</span></div></div>
+            <div id="fund-pool-chart" class="fund-pool-chart" aria-label="资金池每日余额趋势"><svg id="fund-pool-balance-chart" role="img"></svg></div>
+            <div class="fund-pool-navigator"><div id="fund-pool-navigator-track" class="fund-pool-navigator-track"><svg id="fund-pool-navigator-chart" aria-hidden="true"></svg><div id="fund-pool-navigator-selection" class="fund-pool-navigator-selection"><span data-handle="start" aria-label="拖动调整起始日期"></span><span data-handle="end" aria-label="拖动调整结束日期"></span></div></div>
+              <div class="fund-pool-range-controls"><span>显示时间范围</span><label>起点<input type="range" id="fund-pool-range-start" min="0" max="0" value="0" aria-label="资金池图表起始日期"></label><label>终点<input type="range" id="fund-pool-range-end" min="0" max="0" value="0" aria-label="资金池图表结束日期"></label><strong id="fund-pool-range-label">—</strong></div>
+            </div>
+          </section>
+          <div class="fund-pool-lower-grid">
+            <section class="panel fund-pool-month-panel"><div class="panel-heading"><div><h2>月度汇总</h2><p>点击月份可筛选下方逐笔明细。</p></div></div><div class="fund-pool-table-wrap"><table class="fund-pool-table"><thead><tr><th>月份</th><th>期初余额</th><th>流入</th><th>流出</th><th>净变化</th><th>期末余额</th><th>计入 / 排除</th></tr></thead><tbody id="fund-pool-month-rows"></tbody></table></div></section>
+            <section class="panel fund-pool-account-panel"><div class="panel-heading"><div><h2>基准日账户余额</h2><p>2015-01-01 缺少余额记录时按 0 计。</p></div></div><div id="fund-pool-account-balances" class="fund-pool-account-balances"></div></section>
+          </div>
+          <section class="panel fund-pool-transactions-panel"><div class="panel-heading"><div><h2>逐笔资金流水</h2><p>保留所有流水，并标出是否计入资金池及对应原因。</p></div></div>
+            <div class="fund-pool-filters"><label>月份<select id="fund-pool-month-filter"><option value="">全部月份</option></select></label><label>计入状态<select id="fund-pool-inclusion-filter"><option value="">全部流水</option><option value="included">计入资金池</option><option value="excluded">未计入资金池</option></select></label><label class="fund-pool-search">搜索摘要或账户<input id="fund-pool-search" type="search" placeholder="输入关键词"></label></div>
+            <div class="fund-pool-table-wrap"><table class="fund-pool-table fund-pool-transactions-table"><thead><tr><th>日期</th><th>账户</th><th>摘要</th><th>金额</th><th>资金池处理</th></tr></thead><tbody id="fund-pool-transaction-rows"></tbody></table></div>
+            <div class="fund-pool-pagination"><span id="fund-pool-page-info">—</span><div><button type="button" class="button secondary" id="fund-pool-prev">上一页</button><button type="button" class="button secondary" id="fund-pool-next">下一页</button></div></div>
+          </section>
+        </div>
+      </section>
+
+      <section id="config-page" class="page" hidden>
+        <div class="page-heading config-heading"><div><p class="eyebrow">SETTINGS</p><h1>全局配置</h1><p class="lead">查看项目运行环境并重新加载主配置。凭据和附件密码不在工作台中显示。</p></div><div class="icon-tile" aria-hidden="true">⚙</div></div>
+        <section class="panel config-panel"><div class="panel-heading"><div><h2>主配置文件</h2><p>临时修改仅作用于本次工作台会话。</p></div></div><div class="config-path-row"><label for="config-path">配置文件路径</label><input id="config-path" type="text" autocomplete="off"><button class="button secondary" id="browse-config">浏览</button><button class="button primary" id="reload-config">重新加载并检查</button></div>
+          <div class="config-grid" id="config-details"></div><p id="config-feedback" class="inline-feedback" role="status"></p>
+        </section>
+      </section>
+
+      <section id="person-funds-page" class="page" hidden>
+        <div class="page-heading"><div><p class="eyebrow">PERSON TO PERSON</p><h1>人员资金往来</h1><p class="lead">按账本中的对应人员筛选往来记录；定位 PDF 时显示对应页，并生成遮蔽其他文字的页面截图。</p></div></div>
+        <section class="panel"><div class="person-filter"><label for="person-name">人员名称</label><input id="person-name" type="search" placeholder="输入姓名或账号后四位；用分号分隔多个关键词"><label for="person-exclude">排除关键词</label><input id="person-exclude" type="search" placeholder="命中此字符的候选流水将排除"><button id="person-search" class="button primary" type="button">检索</button><label for="person-sort">时间排序</label><select id="person-sort"><option value="desc">降序（最新在前）</option><option value="asc">升序（最早在前）</option></select><span id="person-count" class="detail-label"></span></div>
+          <div class="person-table-wrap"><table class="person-table"><thead><tr><th>日期时间</th><th>人员</th><th>类型</th><th>金额</th><th>摘要</th><th>本方银行/账户 · 对方账号</th><th>定位位置</th></tr></thead><tbody id="person-funds-body"></tbody></table><p id="person-empty" class="empty-state" hidden>没有匹配流水。请输入姓名或对方账号后四位，多个关键词用分号分隔。</p></div></section>
+        <dialog id="person-evidence" class="person-evidence"><div class="panel-heading"><div><h2 id="evidence-title">原始凭证</h2><p>截图已遮蔽未匹配的 PDF 条目信息。</p></div><button id="close-evidence" class="button secondary">关闭</button></div><div class="evidence-grid"><div><h3>定位截图</h3><img id="evidence-image" alt="已遮蔽其他流水的 PDF 页面截图"></div><div><h3>原始 PDF 页面</h3><iframe id="evidence-pdf" title="原始 PDF 页面"></iframe></div></div></dialog>
+      </section>
+    </main>
+
+    <section class="log-dock" aria-label="工作流日志">
+      <div class="log-heading"><div><span class="log-status-dot"></span><strong>运行日志与实时输出</strong><span id="log-count" class="log-count">0</span></div><div class="log-actions"><button class="text-button" id="clear-log">清空显示</button><button class="icon-button" id="toggle-log" aria-label="折叠日志">−</button></div></div>
+      <div id="log-body" class="log-body" role="log" aria-live="polite" aria-relevant="additions"></div>
+    </section>
+    <footer class="status-footer"><span>Financial Track · 本地优先</span><span id="footer-ai">本地 AI：按需连接 · 配置见 AI.env</span><span>服务由桌面控制窗管理</span></footer>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/assets/workbench.js" defer></script>
+</body>
+</html>

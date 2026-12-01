@@ -46,7 +46,7 @@ class ReviewTitleTests(unittest.TestCase):
 class WorkflowCommandTests(unittest.TestCase):
     def test_every_workflow_builds_an_existing_entrypoint_from_defaults(self) -> None:
         project_root = Path(__file__).resolve().parents[1]
-        self.assertEqual(len(WORKFLOW_BY_KEY), 10)
+        self.assertEqual(len(WORKFLOW_BY_KEY), 11)
         for key, spec in WORKFLOW_BY_KEY.items():
             with self.subTest(workflow=key):
                 command = build_command(spec, default_values(key), project_root)

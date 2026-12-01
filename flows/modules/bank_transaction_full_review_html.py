@@ -145,7 +145,9 @@ def _mark_credit_card_refund_pairs(
         if row.get("direction") == "outflow":
             pending.setdefault(key, []).append((timestamp, index))
             continue
-        if row.get("direction") != "inflow":
+        # Exact amount and card identity alone are not enough to infer a refund:
+        # credit-card repayments and utility payments can form the same pattern.
+        if row.get("direction") != "inflow" or not _is_refund_like(row):
             continue
         candidates = pending.get(key, [])
         while candidates and timestamp - candidates[-1][0] > timedelta(days=window_days):

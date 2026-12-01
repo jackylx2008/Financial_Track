@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from flows.modules.config_loader import as_int
-from flows.modules.llamacpp_client import LlamaCppClient, LlamaCppConfig, safe_base_url
+from flows.modules.llamacpp_client import LlamaCppClient, LlamaCppConfig
 
 
 @dataclass(frozen=True)
@@ -20,9 +20,6 @@ class AiServiceStatus:
     model_available: bool | None
     summary: str
     health_summary: str
-    configured_model: str
-    available_models: tuple[str, ...]
-    base_url: str
     chat_succeeded: bool | None
     chat_reply: str
     chat_error: str
@@ -56,7 +53,7 @@ def probe_ai_service(
     except Exception as exc:  # See comment above; the result remains useful if health passed.
         models_error = _safe_error(exc)
 
-    model_ids = tuple(client.model_ids(models or {}))
+    model_ids = client.model_ids(models or {})
     if test_prompt is not None:
         try:
             chat_reply = client.chat(test_prompt, max_tokens=64)
@@ -67,7 +64,9 @@ def probe_ai_service(
 
     running = health is not None or models is not None or chat_succeeded is True
     healthy = health is not None and _health_is_ready(health)
-    model_available = client_config.model in model_ids if models is not None else None
+    model_available = None
+    if models is not None:
+        model_available = client_config.model in model_ids or (client_config.model == "local-model" and len(model_ids) == 1)
     summary = _status_summary(
         running=running,
         healthy=healthy,
@@ -77,7 +76,10 @@ def probe_ai_service(
         chat_succeeded=chat_succeeded,
         chat_error=chat_error,
     )
-    health_summary = _health_summary(health) if health is not None else health_error or "无响应"
+    if health is None:
+        health_summary = health_error or "无响应"
+    else:
+        health_summary = "健康接口响应正常" if healthy else "健康接口报告异常"
 
     return AiServiceStatus(
         running=running,
@@ -85,9 +87,6 @@ def probe_ai_service(
         model_available=model_available,
         summary=summary,
         health_summary=health_summary,
-        configured_model=client_config.model,
-        available_models=model_ids,
-        base_url=safe_base_url(client_config.base_url),
         chat_succeeded=chat_succeeded,
         chat_reply=chat_reply,
         chat_error=chat_error,
@@ -97,14 +96,6 @@ def probe_ai_service(
 def _health_is_ready(payload: Mapping[str, Any]) -> bool:
     value = payload.get("status", payload.get("state", "ok"))
     return str(value).strip().lower() not in {"error", "failed", "failure", "unhealthy", "offline"}
-
-
-def _health_summary(payload: Mapping[str, Any]) -> str:
-    for key in ("status", "state", "message"):
-        value = payload.get(key)
-        if isinstance(value, (str, int, float, bool)) and str(value).strip():
-            return f"{key}={str(value).strip()[:80]}"
-    return "健康接口响应正常"
 
 
 def _status_summary(
@@ -141,6 +132,5 @@ def _safe_error(exc: Exception) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         return f"HTTP {exc.code}"
     if isinstance(exc, urllib.error.URLError):
-        reason = exc.reason
-        return f"{type(reason).__name__}: {str(reason)[:80]}"
-    return f"{type(exc).__name__}: {str(exc)[:80]}"
+        return f"{type(exc.reason).__name__}"
+    return type(exc).__name__

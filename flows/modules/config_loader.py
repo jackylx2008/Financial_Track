@@ -29,8 +29,16 @@ PLATFORM_ROOT_DEFAULTS = {
 }
 
 
+def load_ai_env(project_root: Path) -> None:
+    """Load local AI connection settings without overriding process-level values."""
+    _load_env_file(project_root / "AI.env", allowed_prefixes=("LLAMACPP_",))
+
+
 def load_common_env(project_root: Path, filename: str = "common.env") -> None:
-    env_path = project_root / filename
+    _load_env_file(project_root / filename)
+
+
+def _load_env_file(env_path: Path, allowed_prefixes: tuple[str, ...] | None = None) -> None:
     if not env_path.exists():
         return
 
@@ -41,7 +49,11 @@ def load_common_env(project_root: Path, filename: str = "common.env") -> None:
         key, value = line.split("=", 1)
         key = key.strip()
         value = _strip_optional_quotes(value.strip())
-        if key and key not in os.environ:
+        if (
+            key
+            and key not in os.environ
+            and (allowed_prefixes is None or key.startswith(allowed_prefixes))
+        ):
             os.environ[key] = value
 
 
@@ -52,6 +64,7 @@ def load_config(config_path: str | Path = "config.yaml", load_env: bool = True) 
     project_root = path.parent
 
     if load_env:
+        load_ai_env(project_root)
         load_common_env(project_root)
     if not os.environ.get("CLOUDSTATION_ROOT"):
         os.environ["CLOUDSTATION_ROOT"] = str(get_cloudstation_root())

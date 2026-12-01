@@ -889,9 +889,25 @@ class FilteringAndReviewTests(unittest.TestCase):
 
         transactions = [
             transaction("purchase", "2026-01-01 09:00:00", "outflow", "100.00"),
-            transaction("refund", "2026-01-20 09:00:00", "inflow", "100.00"),
+            transaction("refund", "2026-01-20 09:00:00", "inflow", "100.00", summary="交易退款"),
             transaction("old-purchase", "2026-02-01", "outflow", "80.00"),
-            transaction("late-refund", "2026-03-10", "inflow", "80.00"),
+            transaction("late-refund", "2026-03-10", "inflow", "80.00", summary="退款入账"),
+            transaction(
+                "gas-payment",
+                "2026-03-15",
+                "outflow",
+                "50.00",
+                merchant="示例燃气缴费",
+                summary="燃气缴费",
+            ),
+            transaction(
+                "card-repayment",
+                "2026-03-16",
+                "inflow",
+                "50.00",
+                merchant="信用卡还款",
+                summary="信用卡还款",
+            ),
             transaction("debit-out", "2026-04-01", "outflow", "50.00", card_type="借记卡"),
             transaction("debit-in", "2026-04-02", "inflow", "50.00", card_type="借记卡"),
             transaction("fee-purchase", "2026-05-28 23:10:10", "outflow", "24896.00", merchant="支付宝-陈桂英"),
@@ -958,6 +974,10 @@ class FilteringAndReviewTests(unittest.TestCase):
         self.assertEqual(review_rows["fee-purchase"]["refund_received_amount"], "24800.00")
         self.assertEqual(review_rows["fee-refund"]["refund_pair_type"], "small_difference")
         self.assertFalse(review_rows["competing-partial-refund"]["is_refund_pair"])
+        self.assertFalse(review_rows["gas-payment"]["is_refund_pair"])
+        self.assertFalse(review_rows["card-repayment"]["is_refund_pair"])
+        self.assertEqual(review_rows["gas-payment"]["summary_outflow_value"], 50.0)
+        self.assertEqual(review_rows["card-repayment"]["summary_inflow_value"], 50.0)
         self.assertIn("原支出 ${row.refund_original_amount} − 退款 ${row.refund_received_amount}", html)
         self.assertIn("entry.outflow+=Math.round(Math.abs(row.summary_outflow_value||0)*100)", html)
         self.assertIn('"credit_card_refund_window_days":31', html)
