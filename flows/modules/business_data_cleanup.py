@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -92,5 +93,37 @@ def clear_business_data(project_root: Path, config: dict[str, Any], key: str) ->
     for path in target.paths:
         if path.exists():
             shutil.rmtree(path)
+    if key == "email_raw":
+        _prune_raw_file_registry(root, target.paths)
 
     return {"status": "cleared", "target": target.key, "paths": [str(path) for path in target.paths]}
+
+
+def _prune_raw_file_registry(project_root: Path, removed_roots: tuple[Path, ...]) -> None:
+    registry_path = project_root / "raw_data" / "raw_file_registry.json"
+    if not registry_path.is_file():
+        return
+    try:
+        payload = json.loads(registry_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    records = payload.get("files", []) if isinstance(payload, dict) else []
+    resolved_roots = [path.resolve() for path in removed_roots]
+    payload["files"] = [
+        record
+        for record in records
+        if isinstance(record, dict)
+        and not any(
+            _is_within(project_root / str(record.get("relative_path", "")), removed_root)
+            for removed_root in resolved_roots
+        )
+    ]
+    registry_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _is_within(path: Path, parent: Path) -> bool:
+    try:
+        path.resolve().relative_to(parent)
+        return True
+    except ValueError:
+        return False

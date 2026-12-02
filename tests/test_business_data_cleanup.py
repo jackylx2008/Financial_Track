@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,6 +37,13 @@ class BusinessDataCleanupTests(unittest.TestCase):
             for folder in (downloads, bank, other_source):
                 folder.mkdir(parents=True)
                 (folder / "sample.txt").write_text("sample", encoding="utf-8")
+            registry = root / "raw_data" / "raw_file_registry.json"
+            registry.write_text(
+                '{"files":[{"relative_path":"raw_data/email_sample/a.pdf"},'
+                '{"relative_path":"raw_data/bank/a.pdf"},'
+                '{"relative_path":"raw_data/orders/a.png"}]}',
+                encoding="utf-8",
+            )
             config = {"financial_email": {"output_dir": "raw_data/email_sample"}}
 
             result = clear_business_data(root, config, "email_raw")
@@ -44,6 +52,10 @@ class BusinessDataCleanupTests(unittest.TestCase):
             self.assertFalse(downloads.exists())
             self.assertFalse(bank.exists())
             self.assertTrue(other_source.is_dir())
+            self.assertEqual(
+                json.loads(registry.read_text(encoding="utf-8"))["files"],
+                [{"relative_path": "raw_data/orders/a.png"}],
+            )
 
     def test_pdf_html_review_cleanup_removes_review_data_and_preserves_tmp(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

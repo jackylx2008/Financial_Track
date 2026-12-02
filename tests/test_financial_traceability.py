@@ -407,7 +407,8 @@ class FinancialTraceabilityTests(unittest.TestCase):
         self.assertEqual(len(records), 3)
         self.assertEqual(stats["icbc_statement_transactions_matched"], 3)
         self.assertEqual([len(record["source_records"]) for record in records], [2, 2, 2])
-        self.assertTrue(all(not record["warnings"] for record in records))
+        # EML + PDF is still missing the authoritative CSV source.
+        self.assertTrue(all(record["warnings"] == ["icbc_csv_pdf_review_required"] for record in records))
         self.assertEqual(
             [record["raw_record"]["入账金额"] for record in records],
             posting_amounts,

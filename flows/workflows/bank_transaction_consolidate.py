@@ -187,6 +187,7 @@ def run(
         "payment_review_html": payment_review_html,
         "payment_review_transactions": len(payment_review_records),
         "unresolved_files": len(unresolved_files),
+        "cache_write_failures": attachment_stats.get("cache_write_failures", []),
         "unresolved_file_list": str(unresolved_path),
         "history": str(history_path),
         "history_records_added": history_added,

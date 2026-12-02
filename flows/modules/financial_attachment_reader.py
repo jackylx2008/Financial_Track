@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import csv
+import hashlib
 import logging
 import re
 from io import StringIO
@@ -11,6 +12,7 @@ from typing import Any
 from flows.modules.bank_transaction_schema import make_transaction, parse_money_token
 from flows.modules.financial_document_ai import FinancialDocumentAiFallback
 from flows.modules.pdf_table_html import read_cached_pdf_text, read_reviewed_pdf_pages
+from flows.modules.raw_file_registry import RawFileRegistry
 
 
 DATE_LINE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -66,6 +68,19 @@ def read_standalone_bank_transactions(
             except Exception as exc:
                 failures.append(f"{path}: {type(exc).__name__}: {exc}")
                 unresolved_files.append(_unresolved_file(path, item, f"自动解析失败：{type(exc).__name__}"))
+    icbc_directory = root / "bank" / "工商银行"
+    if icbc_directory.is_dir():
+        for path in sorted(icbc_directory.glob("*.csv")):
+            files_seen += 1
+            item = {"bank_key": "icbc", "bank_name": "工商银行", "status": "success"}
+            try:
+                parsed = _read_csv_transactions(path, item, "standalone_bank_csv")
+                transactions.extend(parsed)
+                if not parsed:
+                    unresolved_files.append(_unresolved_file(path, item))
+            except Exception as exc:
+                failures.append(f"{path}: {type(exc).__name__}: {exc}")
+                unresolved_files.append(_unresolved_file(path, item, f"自动解析失败：{type(exc).__name__}"))
     for transaction in transactions:
         _apply_known_card_metadata(transaction)
     return transactions, {
@@ -80,22 +95,46 @@ def read_attachment_transactions(
     manifest_path: Path,
     ai_fallback: FinancialDocumentAiFallback | None = None,
     excluded_source_tokens: list[str] | None = None,
+    registry: RawFileRegistry | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    if registry is None:
+        project_root = next((parent.parent for parent in manifest_path.parents if parent.name == "raw_data"), manifest_path.parent)
+        attachment_paths: set[Path] = set()
+        if manifest_path.is_file():
+            manifest_payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+            attachment_paths = {
+                Path(output_file)
+                for item in manifest_payload
+                for output_file in item.get("output_files", [])
+            }
+        registry = RawFileRegistry(project_root, attachment_paths)
     if not manifest_path.exists():
         return [], {
             "manifest_exists": False,
             "files_seen": 0,
+            "files_skipped_unchanged": 0,
+            "files_normalized": 0,
             "files_excluded": 0,
             "transactions": 0,
             "parse_failures": [],
             "unresolved_files": [],
         }
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    ai_options = {
+        name: getattr(ai_fallback, name, None)
+        for name in ("enabled", "max_documents", "max_chars", "max_tokens", "ocr_enabled", "ocr_max_pages", "ocr_dpi")
+    }
+    options_sha256 = hashlib.sha256(
+        json.dumps(ai_options, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+    ).hexdigest()
     transactions: list[dict[str, Any]] = []
     failures: list[str] = []
-    pending_ai: list[tuple[Path, dict[str, Any]]] = []
+    pending_ai: list[tuple[Path, dict[str, Any], str]] = []
+    cache_failures: list[str] = []
     unresolved_files: list[dict[str, str]] = []
     files_seen = 0
+    files_skipped_unchanged = 0
+    files_normalized = 0
     files_excluded = 0
     excluded_tokens = [token.casefold() for token in (excluded_source_tokens or []) if token]
     for item in manifest:
@@ -107,6 +146,18 @@ def read_attachment_transactions(
         for output_file in item.get("output_files", []):
             files_seen += 1
             path = Path(output_file)
+            item_options_sha256 = hashlib.sha256(
+                f"{options_sha256}\0".encode("ascii")
+                + json.dumps(item, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+            ).hexdigest()
+            cached = registry.get_cached_transactions(path, item_options_sha256)
+            if cached is not None:
+                files_skipped_unchanged += 1
+                transactions.extend(cached)
+                if not cached:
+                    unresolved_files.append(_unresolved_file(path, item))
+                continue
+            files_normalized += 1
             try:
                 parsed: list[dict[str, Any]] = []
                 if path.suffix.lower() == ".pdf":
@@ -124,36 +175,68 @@ def read_attachment_transactions(
                             _unresolved_file(path, item, "人工审核通过的 PDF 缓存未提取到交易；禁止再次 AI/OCR")
                         )
                     elif ai_fallback is not None and path.suffix.lower() in {".pdf", ".xls", ".xlsx", ".csv"}:
-                        pending_ai.append((path, item))
+                        pending_ai.append((path, item, item_options_sha256))
                     else:
                         unresolved_files.append(_unresolved_file(path, item))
+                        _cache_attachment_transactions(registry, path, [], item_options_sha256, cache_failures)
+                else:
+                    for transaction in parsed:
+                        _apply_known_card_metadata(transaction)
+                    _cache_attachment_transactions(registry, path, parsed, item_options_sha256, cache_failures)
                 transactions.extend(parsed)
             except Exception as exc:
+                logger.exception("Attachment parsing failed: %s", path)
                 failures.append(f"{path}: {exc}")
-                unresolved_files.append(_unresolved_file(path, item, f"自动解析失败：{type(exc).__name__}"))
+                reason = f"自动解析失败：{type(exc).__name__}"
+                if isinstance(exc, PermissionError):
+                    reason += "（读取文件被拒绝，请检查文件占用或访问权限）"
+                unresolved_files.append(_unresolved_file(path, item, reason))
     priority = {".pdf": 0, ".xls": 1, ".xlsx": 1, ".csv": 2}
-    for path, item in sorted(pending_ai, key=lambda pair: (priority.get(pair[0].suffix.lower(), 9), str(pair[0]))):
+    for path, item, item_options_sha256 in sorted(
+        pending_ai, key=lambda pair: (priority.get(pair[0].suffix.lower(), 9), str(pair[0]))
+    ):
         try:
             ai_rows = _read_attachment_with_ai(path, item, ai_fallback)
             transactions.extend(ai_rows)
+            for transaction in ai_rows:
+                _apply_known_card_metadata(transaction)
+            _cache_attachment_transactions(registry, path, ai_rows, item_options_sha256, cache_failures)
             if not ai_rows:
                 unresolved_files.append(_unresolved_file(path, item))
         except Exception as exc:
             failures.append(f"{path}: AI fallback: {type(exc).__name__}: {exc}")
             unresolved_files.append(_unresolved_file(path, item, f"AI/OCR 处理失败：{type(exc).__name__}"))
+            # A transient service failure should be retried on the next run.
     for transaction in transactions:
         _apply_known_card_metadata(transaction)
     stats = {
         "manifest_exists": True,
         "files_seen": files_seen,
+        "files_skipped_unchanged": files_skipped_unchanged,
+        "files_normalized": files_normalized,
         "files_excluded": files_excluded,
         "transactions": len(transactions),
         "parse_failures": failures,
+        "cache_write_failures": cache_failures,
         "unresolved_files": unresolved_files,
     }
     if ai_fallback is not None:
         stats["ai_fallback"] = ai_fallback.stats()
     return transactions, stats
+
+
+def _cache_attachment_transactions(
+    registry: RawFileRegistry,
+    path: Path,
+    transactions: list[dict[str, Any]],
+    options_sha256: str,
+    failures: list[str],
+) -> None:
+    try:
+        registry.cache_transactions(path, transactions, options_sha256)
+    except OSError as exc:
+        failures.append(f"{path.name}: {type(exc).__name__}")
+        logger.warning("交易提取结果已保留，但归一化缓存保存失败：%s", path.name, exc_info=True)
 
 
 def _manifest_item_matches_tokens(item: object, tokens: list[str]) -> bool:
@@ -248,6 +331,10 @@ def _read_csv_transactions(
     if not rows:
         return []
     headers = set(rows[0])
+    if {"交易日期", "记账金额(收入)", "记账金额(支出)", "记账币种"}.issubset(headers) and (
+        manifest_item.get("bank_key") == "icbc" or manifest_item.get("bank_name") == "工商银行"
+    ):
+        return _read_icbc_history_csv(path, manifest_item, text, source_type)
     if {"交易时间", "交易分类", "交易对方", "收/支", "金额"}.issubset(headers):
         return _read_alipay_csv_rows(path, manifest_item, rows, source_type)
     if {"交易号", "交易创建时间", "交易对方", "金额（元）", "收/支"}.issubset(headers):
@@ -255,6 +342,47 @@ def _read_csv_transactions(
     if {"交易创建时间", "交易成功时间", "订单标题", "收/支", "实付金额"}.issubset(headers):
         return _read_meituan_csv_rows(path, manifest_item, rows)
     return _read_generic_bank_rows(path, manifest_item, rows, source_type)
+
+
+def _read_icbc_history_csv(
+    path: Path, manifest_item: dict[str, Any], text: str, source_type: str,
+) -> list[dict[str, Any]]:
+    """读取工行网银导出的前导卡号、记账金额和实际 CSV 行定位。"""
+    reader = csv.reader(StringIO(text))
+    preamble: list[str] = []
+    headers: list[str] = []
+    for values in reader:
+        if "交易日期" in values and "记账金额(收入)" in values:
+            headers = [value.strip() for value in values]
+            break
+        preamble.append(" ".join(values))
+    account = next((match.group(1) for line in preamble if (match := ACCOUNT_RE.search(line))), "")
+    transactions: list[dict[str, Any]] = []
+    while headers:
+        row_number = reader.line_num + 1
+        values = next(reader, None)
+        if values is None:
+            break
+        row = dict(zip(headers, (value.strip() for value in values)))
+        csv_time = _normalize_date_time(_first_value(row, "交易时间", "交易日期"))
+        if TIME_RE.fullmatch(csv_time):
+            csv_time = f"{_normalize_date_time(row.get('交易日期', ''))} {csv_time}"
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?: \d{1,2}:\d{2}(?::\d{2})?)?", csv_time):
+            continue
+        mapped = dict(row)
+        mapped["卡号"] = account
+        mapped["收入金额"] = row.get("记账金额(收入)", "")
+        mapped["支出金额"] = row.get("记账金额(支出)", "")
+        # Keep amount and currency from the same pair of columns.
+        mapped["交易币种"] = row.get("记账币种", "")
+        mapped["摘要"] = _join_summary(row.get("摘要", ""), row.get("交易详情", ""))
+        parsed = _read_generic_bank_rows(
+            path, manifest_item, [mapped], source_type, first_data_row=row_number,
+        )
+        for transaction in parsed:
+            transaction["raw_record"] = row
+        transactions.extend(parsed)
+    return transactions
 
 
 def _read_alipay_csv_rows(

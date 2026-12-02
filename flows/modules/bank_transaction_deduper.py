@@ -6,9 +6,14 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from flows.modules.bank_transaction_schema import normalize_text_key, stable_transaction_id
+from flows.modules.icbc_source_review import ICBC_SOURCE_REVIEW_WARNING, icbc_source_kinds, icbc_source_review
 
 
 ICBC_UNSPECIFIED_CURRENCIES = frozenset({"其它", "其他", "OTHER", "OTH"})
+ICBC_CSV_PRIMARY_FIELDS = (
+    "transaction_time", "posting_date", "direction", "amount", "signed_amount", "currency",
+    "merchant", "counterparty", "counterparty_account", "summary", "balance", "channel", "transaction_reference",
+)
 
 
 def dedupe_transactions(transactions: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -48,7 +53,22 @@ def dedupe_transactions(transactions: list[dict[str, Any]]) -> tuple[list[dict[s
         if round_matches == 0:
             break
     duplicate_count += statement_matches
+    deduped, _csv_pdf_merge_count = _merge_icbc_csv_pdf_sources(deduped)
+    csv_pdf_enriched = sum(
+        1
+        for transaction in deduped
+        if transaction.get("bank_key") == "icbc"
+        and icbc_source_kinds(transaction) == {"csv", "pdf"}
+    )
     for transaction in deduped:
+        review = icbc_source_review(transaction)
+        if review:
+            transaction.update(review)
+            transaction["warnings"] = [
+                warning for warning in transaction.get("warnings", []) if warning != ICBC_SOURCE_REVIEW_WARNING
+            ]
+            if review["source_review_required"]:
+                transaction["warnings"].append(ICBC_SOURCE_REVIEW_WARNING)
         transaction["transaction_id"] = stable_transaction_id(transaction)
     deduped.sort(key=lambda item: (item.get("transaction_time", ""), item.get("bank_key", ""), item.get("amount", "")))
     return deduped, {
@@ -56,6 +76,8 @@ def dedupe_transactions(transactions: list[dict[str, Any]]) -> tuple[list[dict[s
         "shared_credit_card_duplicates_merged": shared_credit_card_duplicates,
         "balance_distinct_records_preserved": balance_distinct_records_preserved,
         "icbc_statement_transactions_matched": statement_matches,
+        "icbc_csv_pdf_enriched": csv_pdf_enriched,
+        "icbc_source_review_required": sum(bool(item.get("source_review_required")) for item in deduped),
         "cross_source_credit_card_repayments_merged": cross_source_repayments,
         "dedupe_keys": len(deduped),
     }
@@ -70,6 +92,59 @@ def _balances_are_distinct(first: dict[str, Any], second: dict[str, Any]) -> boo
         return Decimal(first_balance.replace(",", "")) != Decimal(second_balance.replace(",", ""))
     except InvalidOperation:
         return normalize_text_key(first_balance) != normalize_text_key(second_balance)
+
+
+def _merge_icbc_csv_pdf_sources(
+    transactions: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    groups: dict[tuple[str, ...], dict[str, list[int]]] = defaultdict(lambda: {"csv": [], "pdf": []})
+    for index, transaction in enumerate(transactions):
+        if transaction.get("bank_key") != "icbc":
+            continue
+        source_kinds = icbc_source_kinds(transaction)
+        if source_kinds == {"csv", "pdf"}:
+            continue
+        if not source_kinds:
+            continue
+        key = (
+            str(transaction.get("transaction_time") or transaction.get("posting_date") or "")[:10],
+            str(transaction.get("direction") or ""),
+            _amount_key(transaction.get("amount")),
+            str(transaction.get("currency") or "").upper(),
+            str(transaction.get("account_tail") or ""),
+        )
+        if not all(key):
+            continue
+        groups[key]["csv" if "csv" in source_kinds else "pdf"].append(index)
+
+    removed: set[int] = set()
+    replacements: dict[int, dict[str, Any]] = {}
+    matched = 0
+    for group in groups.values():
+        candidates = {
+            csv_index: [
+                pdf_index for pdf_index in group["pdf"]
+                if not _balances_are_distinct(transactions[csv_index], transactions[pdf_index])
+            ]
+            for csv_index in group["csv"]
+        }
+        for csv_index, pdf_candidates in candidates.items():
+            if len(pdf_candidates) != 1:
+                continue
+            pdf_index = pdf_candidates[0]
+            if sum(pdf_index in values for values in candidates.values()) != 1:
+                continue
+            replacements[csv_index] = _merge_transactions(transactions[csv_index], transactions[pdf_index])
+            removed.add(pdf_index)
+            matched += 1
+    return [replacements.get(index, item) for index, item in enumerate(transactions) if index not in removed], matched
+
+
+def _amount_key(value: object) -> str:
+    try:
+        return format(Decimal(str(value).replace(",", "")).normalize(), "f")
+    except (InvalidOperation, AttributeError):
+        return ""
 
 
 def _dedupe_key(transaction: dict[str, Any]) -> str:
@@ -406,7 +481,44 @@ def _normalized_merchant(transaction: dict[str, Any]) -> str:
 
 
 def _merge_transactions(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    csv_primary = existing.get("bank_key") == incoming.get("bank_key") == "icbc" and (
+        ("csv" in icbc_source_kinds(existing) and "pdf" in icbc_source_kinds(incoming))
+        or ("csv" in icbc_source_kinds(incoming) and "pdf" in icbc_source_kinds(existing))
+    )
+    if csv_primary and "csv" not in icbc_source_kinds(existing):
+        existing, incoming = incoming, existing
     merged = dict(existing)
+    merged["warnings"] = list(existing.get("warnings", []))
+    existing_sources = {str(item.get("source_type", "")) for item in existing.get("source_records", [])}
+    incoming_sources = {str(item.get("source_type", "")) for item in incoming.get("source_records", [])}
+    csv_is_authoritative = (
+        "standalone_bank_csv" in incoming_sources
+        and any(source_type.startswith("email_attachment_pdf") for source_type in existing_sources)
+    )
+    if csv_is_authoritative and existing.get("raw_record"):
+        merged["merged_raw_records"] = [existing["raw_record"], incoming.get("raw_record", {})]
+        if incoming.get("raw_record"):
+            merged["raw_record"] = incoming["raw_record"]
+    if csv_primary:
+        # Preserve the CSV values, including its time precision and empty cells.
+        # PDF observations remain available for checking instead of filling CSV cells.
+        observations: list[dict[str, Any]] = []
+        raw_records: list[Any] = []
+        for record in (existing, incoming):
+            for observation in record.get("pdf_verification_records", []):
+                if observation not in observations:
+                    observations.append(observation)
+            if "pdf" in icbc_source_kinds(record) and "csv" not in icbc_source_kinds(record):
+                observation = {field: record.get(field, "") for field in ICBC_CSV_PRIMARY_FIELDS}
+                observation["raw_record"] = record.get("raw_record", {})
+                observation["source_records"] = record.get("source_records", [])
+                if observation not in observations:
+                    observations.append(observation)
+            for raw in record.get("merged_raw_records", []) + [record.get("raw_record", {})]:
+                if raw and raw not in raw_records:
+                    raw_records.append(raw)
+        merged["pdf_verification_records"] = observations
+        merged["merged_raw_records"] = raw_records
     merged_ids = list(merged.get("merged_transaction_ids", []))
     for record in (existing, incoming):
         source_ids = record.get("merged_transaction_ids", []) or [record.get("transaction_id", "")]
@@ -454,7 +566,11 @@ def _merge_transactions(existing: dict[str, Any], incoming: dict[str, Any]) -> d
         "channel",
         "transaction_reference",
     ]:
-        if not merged.get(field) and incoming.get(field):
+        if csv_primary and field in ICBC_CSV_PRIMARY_FIELDS:
+            continue
+        if csv_is_authoritative and field in {"merchant", "counterparty", "counterparty_account", "balance"} and incoming.get(field):
+            merged[field] = incoming[field]
+        elif not merged.get(field) and incoming.get(field):
             merged[field] = incoming[field]
         elif merged.get(field) and incoming.get(field) and merged[field] != incoming[field]:
             warning = f"conflict_{field}"

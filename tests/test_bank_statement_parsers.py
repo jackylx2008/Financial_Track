@@ -787,8 +787,15 @@ class FilteringAndReviewTests(unittest.TestCase):
         self.assertIn("建设银行借记卡", html)
         self.assertIn("完整商户名称 / 完整交易对方", html)
         self.assertIn("6227000000005678", html)
-        for removed_column in ("商户/对方全名", "对方账号", "摘要", "渠道"):
+        for removed_column in ("商户/对方全名", "摘要", "渠道"):
             self.assertNotIn(f">{removed_column}</th>", html)
+        for column in ("对方账户名称", "对方账号", "余额"):
+            self.assertIn(f">{column}</th>", html)
+        self.assertIn('"counterparty":"完整交易对方"', html)
+        self.assertIn('"balance_display":"8,000.00"', html)
+        self.assertIn("appendCell(tr,row.counterparty)", html)
+        self.assertIn("appendCell(tr,row.counterparty_account)", html)
+        self.assertIn("appendCell(tr,row.balance_display,'money')", html)
         self.assertIn("JSON.stringify(row).toLowerCase().includes(query)", html)
         self.assertIn("卡号后4位", html)
         self.assertIn(">交易场所</th>", html)
@@ -820,6 +827,30 @@ class FilteringAndReviewTests(unittest.TestCase):
         self.assertIn("原始邮件：message.eml", html)
         self.assertIn("link.href='#'", html)
         self.assertNotIn("link.href=item.uri", html)
+
+    def test_full_review_party_and_balance_fallbacks(self) -> None:
+        transactions = [
+            {"balance": 0, "counterparty_account": "6222****1234"},
+            {"balance": "-1234.50", "merchant": "sample merchant"},
+            {"raw_record": {"对方户名": "sample party", "对方账号": "sample-account"}},
+            {},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "review.html"
+            write_full_review_html(transactions, path)
+            html = path.read_text(encoding="utf-8")
+        payload = json.loads(
+            html.split('<script id="reviewData" type="application/json">', 1)[1].split('</script>', 1)[0]
+        )
+        rows = payload["rows"]
+        self.assertEqual(rows[0]["balance_display"], "0.00")
+        self.assertEqual(rows[0]["counterparty_account"], "6222****1234")
+        self.assertEqual(rows[1]["balance_display"], "-1,234.50")
+        self.assertEqual(rows[1]["counterparty"], "sample merchant")
+        self.assertEqual(rows[2]["counterparty"], "sample party")
+        self.assertEqual(rows[2]["counterparty_account"], "sample-account")
+        for field in ("counterparty", "counterparty_account", "balance_display"):
+            self.assertEqual(rows[3][field], "—")
 
     def test_full_review_prefers_password_free_pdf_over_encrypted_original(self) -> None:
         from pypdf import PdfWriter
