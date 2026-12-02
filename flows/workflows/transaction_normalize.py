@@ -27,10 +27,13 @@ def run(
 ) -> dict[str, Any]:
     output_path = ctx.resolve_path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
+    processing_path = ctx.project_root / "processed_data" / "normalization"
+    processing_path.mkdir(parents=True, exist_ok=True)
 
     summary: dict[str, Any] = {
         "sources": sources,
         "output_dir": str(output_path),
+        "processing_dir": str(processing_path),
         "results": {},
     }
     if "bank" in sources:
@@ -38,7 +41,7 @@ def run(
             ctx=ctx,
             email_records_path=email_records_path,
             attachment_manifest_path=attachment_manifest_path,
-            output_dir=output_path,
+            output_dir=processing_path,
             standalone_bank_root=standalone_bank_root,
         )
     if "orders" in sources:
@@ -46,16 +49,17 @@ def run(
             ctx=ctx,
             order_json_root=order_json_root,
             platforms=order_platforms,
-            output_dir=output_path,
+            output_dir=processing_path,
             raw_order_root=raw_order_root,
         )
     summary["results"]["financial_transactions"] = run_financial_normalize(
         ctx=ctx,
-        output_dir=output_path,
+        output_dir=processing_path,
     )
+    summary["category_jsonl"] = _write_category_jsonl(processing_path, output_path, sources)
 
-    summary_path = output_path / "normalized_summary.json"
-    report_path = output_path / "normalized_quality_report.md"
+    summary_path = processing_path / "normalized_summary.json"
+    report_path = processing_path / "normalized_quality_report.md"
     summary["summary"] = str(summary_path)
     summary["quality_report"] = str(report_path)
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -63,6 +67,48 @@ def run(
 
     logger.info("Finished unified transaction normalization: %s", summary)
     return summary
+
+
+def _write_category_jsonl(
+    processing_path: Path,
+    output_path: Path,
+    sources: list[str],
+) -> dict[str, Any]:
+    transactions = _read_jsonl(processing_path / "bank_transactions.jsonl")
+    orders = _read_jsonl(processing_path / "orders.jsonl")
+    payment_keys = {"alipay", "wechat"}
+    categories = {
+        "bank": [item for item in transactions if item.get("bank_key") not in payment_keys],
+        "payment": [item for item in transactions if item.get("bank_key") in payment_keys],
+        "service": orders,
+    }
+    paths = {
+        "bank": output_path / "bank_transactions.jsonl",
+        "payment": output_path / "payment_transactions.jsonl",
+        "service": output_path / "service_transactions.jsonl",
+    }
+    selected = {
+        category: records
+        for category, records in categories.items()
+        if (category in {"bank", "payment"} and "bank" in sources)
+        or (category == "service" and "orders" in sources)
+    }
+    selected_paths = {key: paths[key] for key in selected}
+    for category, records in selected.items():
+        with paths[category].open("w", encoding="utf-8", newline="\n") as file:
+            for record in records:
+                file.write(json.dumps(record, ensure_ascii=False, sort_keys=True))
+                file.write("\n")
+    return {
+        "paths": {key: str(path) for key, path in selected_paths.items()},
+        "counts": {key: len(records) for key, records in selected.items()},
+    }
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line.strip()]
 
 
 def _build_report(summary: dict[str, Any]) -> str:

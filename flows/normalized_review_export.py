@@ -40,7 +40,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", default="config.yaml", help="Path to config.yaml.")
     parser.add_argument(
         "--normalized-dir",
-        default="processed_data/normalized",
+        default="processed_data/normalization",
         help="Directory containing normalized JSONL files.",
     )
     parser.add_argument(

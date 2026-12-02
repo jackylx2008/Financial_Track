@@ -177,42 +177,64 @@ def _unresolved_file(
     }
 
 
-def _read_pdf_transactions(path: Path, manifest_item: dict[str, Any]) -> list[dict[str, Any]]:
+def _read_pdf_transactions(
+    path: Path,
+    manifest_item: dict[str, Any],
+    page_numbers: set[int] | None = None,
+) -> list[dict[str, Any]]:
     reviewed_pages = read_reviewed_pdf_pages(path)
     if reviewed_pages is not None:
+        if page_numbers is not None:
+            reviewed_pages = [
+                page for page in reviewed_pages
+                if int(page.get("page_number", 0) or 0) in page_numbers
+            ]
         rows = _read_reviewed_pdf_table_transactions(path, manifest_item, reviewed_pages)
         logger.info("Using human-approved PDF table cache: %s transactions=%s", path, len(rows))
         return rows
-    text = read_cached_pdf_text(path)
+    # A joined text cache has no reliable page boundaries. Read the requested
+    # pages directly so page-scoped review output cannot include other pages.
+    text = None if page_numbers is not None else read_cached_pdf_text(path)
     if text is None:
         from pypdf import PdfReader
 
         logger.info("PDF hash cache miss; reading source PDF: %s", path)
-        text = "\n".join(page.extract_text() or "" for page in PdfReader(str(path)).pages)
+        page_texts = [
+            (page_number, page.extract_text() or "")
+            for page_number, page in enumerate(PdfReader(str(path)).pages, start=1)
+            if page_numbers is None or page_number in page_numbers
+        ]
     else:
         logger.info("PDF hash cache hit; using reviewed extraction: %s", path)
-    text = "\n".join(_fix_mojibake(line) for line in text.splitlines())
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    account_tail = _account_tail_from_lines(lines)
-    account_full_name = _account_full_from_lines(lines)
+        # The text cache joins pages and predates page-aware parsing. Keep its
+        # established fallback behavior while uncached PDFs retain page provenance.
+        page_texts = [(1, text)]
     transactions: list[dict[str, Any]] = []
-    for index, line in enumerate(lines[:-1]):
-        if not DATE_LINE_RE.match(line):
-            continue
-        next_line = lines[index + 1]
-        if not TIME_RE.match(next_line.split()[0] if next_line.split() else ""):
-            continue
-        tx = _parse_icbc_pdf_line(
-            date=line,
-            detail_line=next_line,
-            account_tail=account_tail,
-            account_full_name=account_full_name,
-            path=path,
-            manifest_item=manifest_item,
-            page_hint="",
-        )
-        if tx is not None:
-            transactions.append(tx)
+    for page_number, page_text in page_texts:
+        lines = [
+            line.strip()
+            for line in (_fix_mojibake(value) for value in page_text.splitlines())
+            if line.strip()
+        ]
+        account_tail = _account_tail_from_lines(lines)
+        account_full_name = _account_full_from_lines(lines)
+        for index, line in enumerate(lines[:-1]):
+            if not DATE_LINE_RE.match(line):
+                continue
+            next_line = lines[index + 1]
+            if not TIME_RE.match(next_line.split()[0] if next_line.split() else ""):
+                continue
+            tx = _parse_icbc_pdf_line(
+                date=line,
+                detail_line=next_line,
+                account_tail=account_tail,
+                account_full_name=account_full_name,
+                path=path,
+                manifest_item=manifest_item,
+                page_hint=str(page_number),
+            )
+            if tx is not None:
+                transactions.append(tx)
     return transactions
 
 

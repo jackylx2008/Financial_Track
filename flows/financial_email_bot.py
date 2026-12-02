@@ -115,7 +115,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--normalized-output-dir",
-        default="processed_data/normalized",
+        default="normalized_data",
         help="Output directory for normalized bank transactions.",
     )
     parser.add_argument(

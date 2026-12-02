@@ -28,7 +28,8 @@ Financial_Track/
   config.yaml                # 项目运行配置
   common.env.example         # 本地环境变量模板
   raw_data/                  # 本地采集数据、邮件、附件和 AI JSON，已被 git 忽略
-  processed_data/            # normalized、ledger、review 和 reports 输出，已被 git 忽略
+  processed_data/            # PDF 审核、归一化过程结果、账本、资金池和校核数据，已被 git 忽略
+  normalized_data/           # 银行、支付平台、购物/服务三类 UTF-8 JSONL 数据源，已被 git 忽略
   logs/                      # 运行日志，已被 git 忽略
 ```
 
@@ -67,7 +68,10 @@ raw_data/financial_email/                  # 邮件、PDF、附件等校验对�
 raw_data/bank/<银行名称>/                  # 解密/解压后的无密码银行原始文件
 raw_data/bank/bank_information_summary.html # 已获取银行信息汇总
 raw_data/order_json/pdd|meituan/           # 截图 AI 识别后的订单 JSON
-processed_data/normalized/                 # bank/orders/financial_transactions/link 中间层
+normalized_data/bank_transactions.jsonl    # 银行流水
+normalized_data/payment_transactions.jsonl # 支付宝/微信流水
+normalized_data/service_transactions.jsonl # 购物或服务交易
+processed_data/normalization/              # 归一化合并事实、关联、审计与报告等过程数据
 processed_data/ledger/                     # 最终账本 ledger_entries 和质量报告
 processed_data/review/ledger_review.xlsx   # 按月份拆分的人工校核表
 ```
@@ -82,7 +86,9 @@ processed_data/review/ledger_review.xlsx   # 按月份拆分的人工校核表
 python main.py
 ```
 
-Tk 窗口只提供“启动工作台”和“退出”两个按钮。启动后由 `main.py` 托管本地 HTTP 服务并打开 HTML 工作台；首页以任务卡片进入全部工作流和全局配置。Windows 优先用 Chrome 独立窗口打开，并将新窗口定位到主显示器工作区；其他平台使用系统默认浏览器。关闭浏览器不会停止服务，点击 Tk 窗口“退出”才关闭服务；若工作流仍在运行，会先请求安全取消并等待退出。
+Tk 窗口只提供“启动工作台”和“退出”两个按钮。启动后由 `main.py` 托管本地 HTTP 服务并打开 HTML 工作台；首页以任务卡片进入全部工作流和全局配置，并在“数据维护”分组提供清除归一化业务数据、清除126邮箱原始数据、清除 PDF 转 HTML 审核数据三个操作。清理前会显示目标目录并要求确认；归一化项删除 `normalized_data/` 及 `processed_data/normalization/`、`fund_pool/`、`ledger/`、`review/`，邮箱项删除配置的邮箱输出目录和 `raw_data/bank/`，PDF 审核项删除 `processed_data/pdf_html_review/`，工作流运行时不能清理。
+
+Windows 优先用 Chrome 独立窗口打开，并将新窗口定位到主显示器工作区；其他平台使用系统默认浏览器。关闭浏览器不会停止服务，点击 Tk 窗口“退出”才关闭服务；若工作流仍在运行，会先请求安全取消并等待退出。
 
 HTML 工作台保留参数预览、路径选择、后台 CLI 子进程、共享实时日志、进度、实际耗时和安全取消。同一时间只运行一个任务。本地 AI 连接设置由 `AI.env` 提供；工作台只显示配置入口和按需连接说明，不显示服务地址、模型标识或密钥，也不会在启动时探测服务。邮箱授权码及附件密码不会在工作台显示；`common.env` 只配置其他本机差异及附件密码文件路径。界面规范见 [`docs/HTML_WORKBENCH_SPEC.md`](docs/HTML_WORKBENCH_SPEC.md) 和 [`docs/GUI_DESIGN_REQUIREMENTS.md`](docs/GUI_DESIGN_REQUIREMENTS.md)。
 
@@ -110,7 +116,7 @@ python tests/diagnose_icbc_transfer.py --name '示例姓名' --suffix '1234' --d
 打开链接；人工核对后选择一组并保存。选择结果写入配置项
 `bank_transaction_review.source_selection_file` 指定的 `raw_data` 本机文件，后续银行归一化只采用所选组，
 其他候选组在解析前排除。审核 HTML 位于
-`processed_data/normalized/icbc_credit_pdf_source_review.html`；页面及选择文件均已被 Git 忽略。
+`processed_data/normalization/icbc_credit_pdf_source_review.html`；页面及选择文件均已被 Git 忽略。
 
 紧随其后的“邮件数据归一化”页读取上述 `raw_data`，执行交易提取、质量检查并生成完整人工审核 HTML。
 第一步默认只执行确定性自动归一化；右侧列出未能自动提取交易的文件。“对未识别 PDF 使用本地 AI/OCR”
@@ -212,7 +218,7 @@ logs/android_capture_windows.log
 GUI 启动后会创建 `logs/main.log`，界面“运行日志与实时输出”中显示的工作流输出也会同步写入该文件；
 各 CLI 子进程仍保留自己的入口日志，例如邮件流程写入 `logs/financial_email_bot.log`。
 
-`common.env`、`AI.env`、`financial_attachment_passwords.env`、`raw_data/`、`processed_data/`、`logs/`、`vendor/` 等本地文件或运行产物不应提交到 git。
+`common.env`、`AI.env`、`financial_attachment_passwords.env`、`raw_data/`、`processed_data/`、`normalized_data/`、`logs/`、`vendor/` 等本地文件或运行产物不应提交到 git。
 
 ## 开发检查
 
@@ -221,7 +227,7 @@ GUI 启动后会创建 `logs/main.log`，界面“运行日志与实时输出”
 ```powershell
 $env:PYTHONPATH='.'
 python -m unittest discover -s tests -v
-python -m compileall -q -f -x 'vendor|raw_data|processed_data|logs?|__pycache__' .
+python -m compileall -q -f -x 'vendor|raw_data|processed_data|normalized_data|logs?|__pycache__' .
 python -m flake8 .
 git diff --check
 ```
@@ -357,7 +363,7 @@ logs/order_image_ai.log
 
 ## 数据与隐私
 
-`raw_data/`、`processed_data/`、`logs/`、环境文件和输出目录已在 `.gitignore` 中排除。订单截图、浏览器登录状态、PDF 输出等本地隐私数据不应提交到 git。
+`raw_data/`、`processed_data/`、`normalized_data/`、`logs/`、环境文件和输出目录已在 `.gitignore` 中排除。订单截图、浏览器登录状态、PDF 输出等本地隐私数据不应提交到 git。
 
 安卓截图已经可以通过外部 AI 服务识别并整理为订单 JSON；最终账本仍以银行/支付流水为主来源，订单只作为购物、外卖、平台服务等场景的明细补充，避免重复统计。
 
@@ -509,16 +515,16 @@ raw_data/financial_email/extracted_attachments/attachment_extract_manifest.json
 默认输出：
 
 ```text
-processed_data/normalized/bank_transactions.jsonl
-processed_data/normalized/bank_transactions.json
-processed_data/normalized/bank_transactions_quality_report.md
-processed_data/normalized/bank_transactions_full_review.html
-processed_data/normalized/payment_transactions_full_review.html
-processed_data/normalized/bank_transactions_history.jsonl
-processed_data/normalized/email_normalization_unresolved.json
+normalized_data/bank_transactions.jsonl
+normalized_data/payment_transactions.jsonl
+normalized_data/service_transactions.jsonl
 ```
 
+三份 JSONL 分别沿用银行流水、支付宝/微信支付、购物或服务订单各自的记录结构。文件使用 UTF-8（无 BOM），JSON 字符串保留中文；合并财务事实、历史记录、关联和质量报告写入 `processed_data/normalization/`。
+
 整理过程会保留金额、方向、账户尾号和来源引用，方便回查邮件、附件、PDF 或 Excel 行。迁移完成后，这些记录应标记为 `reconciliation` 来源，只参与校验，不直接生成权威账本流水。
+
+`source_processing_audit.sqlite3` 为本机生成的来源处理审计库，逐个登记 `raw_data/` 下的 PDF、XLS/XLSX、CSV 和 EML 文件，记录相对路径、字节数、文件 SHA-256、归一化来源行数及关联交易数；邮件按单封记录。`source_transaction_rows` 表将源行哈希关联到归一化交易 ID。数据库每次银行归一化时重建，属于本地处理产物，不提交版本库。
 
 邮件正文优先使用工商、招商、建设银行专用规则；银行身份优先按发件人和机构专名判断，避免通用的“信用卡/账单”
 关键词把工行月账单误归为招商银行。附件按 PDF、XLS/XLSX、CSV 分派解析。余额、额度、
@@ -594,7 +600,7 @@ PDF、Excel、CSV 或邮件文件可以点击并交给本机默认程序打开�
 `raw_data/bank_source_selection.local.txt` 中登记 `excluded_source_tokens`。归一化会在去重前排除匹配来源，
 原始 EML/PDF 仍保留在 `raw_data`；权威来源和被排除来源的路径、SHA-256及人工决定也可记录在同一文件中。
 配置项 `bank_transaction_review.source_selection_file` 可修改该本机清单的位置。
-完整审核集含个人财务信息，只能保存在被 Git 忽略的 `processed_data/` 中。
+完整审核集含个人财务信息，只能保存在被 Git 忽略的 `processed_data/` 或 `normalized_data/` 中。
 
 每个原始数据源行、PDF 页/行、Excel/CSV 行或邮件候选均保存独立的 `source_record_sha256`；每条银行、
 支付宝、微信及购物订单流水均保存唯一的 64 位 `flow_hash_sha256`，对应类型还保存
@@ -635,26 +641,21 @@ processed_data/pdf_html_review/pdf_ocr_manual_review.json
 
 ## 归一化、账本与人工校核
 
-银行流水、订单截图 AI JSON 等结构化结果可以统一汇总到 normalized 中间层：
+银行流水、订单截图 AI JSON 等结构化结果可以统一归一化。三份面向后续业务的记录写入 `normalized_data/`；财务事实、关联、审核页、历史和质量报告等过程数据写入 `processed_data/normalization/`。本轮目录和流程调整见[更新记录](docs/UPDATE_2026-12-02.md)：
 
 ```powershell
 python flows/normalize_transactions.py
 ```
 
-默认输出：
+运行 `--source all` 时输出以下三份 UTF-8（无 BOM）JSONL，沿用各来源的记录结构，中文按 UTF-8 原样保存。单独运行 `--source bank` 或 `--source orders` 时只更新对应类别：
 
 ```text
-processed_data/normalized/bank_transactions.jsonl
-processed_data/normalized/orders.jsonl
-processed_data/normalized/orders.json
-processed_data/normalized/orders_full_review.html
-processed_data/normalized/orders_history.jsonl
-processed_data/normalized/financial_transactions.jsonl
-processed_data/normalized/financial_transactions_history.jsonl
-processed_data/normalized/financial_transaction_links.jsonl
-processed_data/normalized/payment_chain_links.jsonl
-processed_data/normalized/normalized_quality_report.md
+normalized_data/bank_transactions.jsonl
+normalized_data/payment_transactions.jsonl
+normalized_data/service_transactions.jsonl
 ```
+
+银行流水 JSONL 保存银行记录，支付 JSONL 保存支付宝/微信记录，服务 JSONL 保存购物或服务订单。分类后的完整记录仍保留来源字段和各自原有结构。`processed_data/normalization/` 保存订单审核 HTML、银行审核 HTML、`financial_transactions.jsonl`、关联与历史文件及质量报告；这些文件是归一化过程产物。
 
 订单归一化会自动发现 `raw_data/pdd/*.png`、`raw_data/meituan/*.png` 和
 `raw_data/jd/*.pdf`。拼多多和美团截图优先复用 `raw_data/order_json/<platform>/` 中的
@@ -706,11 +707,11 @@ SHA-256；京东无文本层的 3 页按需调用本地 AI/OCR，其余 PDF 使�
 python flows/ledger_build.py
 ```
 
-默认读取：
+默认读取 `processed_data/normalization/` 中的财务事实和关联：
 
 ```text
-processed_data/normalized/financial_transactions.jsonl
-processed_data/normalized/financial_transaction_links.jsonl
+processed_data/normalization/financial_transactions.jsonl
+processed_data/normalization/financial_transaction_links.jsonl
 ```
 
 默认输出：

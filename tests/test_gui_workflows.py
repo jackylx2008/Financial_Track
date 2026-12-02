@@ -162,7 +162,7 @@ class WorkflowCommandTests(unittest.TestCase):
         values["layer"] = "normalized"
         command = build_command(WORKFLOW_BY_KEY["review"], values, Path("project"))
         self.assertTrue(command[1].endswith("normalized_review_export.py"))
-        self.assertIn("processed_data/normalized", command)
+        self.assertIn("processed_data/normalization", command)
 
     def test_numeric_range_validation_uses_chinese_message(self) -> None:
         values = default_values("capture")

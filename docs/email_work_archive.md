@@ -91,9 +91,9 @@ python flows/financial_email_bot.py --stage all
 raw_data/financial_email/financial_email_records.jsonl
 raw_data/financial_email/attachment_inventory.json
 raw_data/financial_email/extracted_attachments/attachment_extract_manifest.json
-processed_data/normalized/bank_transactions.jsonl
-processed_data/normalized/bank_transactions.json
-processed_data/normalized/bank_transactions_quality_report.md
+normalized_data/bank_transactions.jsonl
+processed_data/normalization/bank_transactions.json
+processed_data/normalization/bank_transactions_quality_report.md
 ```
 
 ## 附件密码和破解
@@ -231,5 +231,5 @@ python flows/android_transaction_capture.py --help
 继续分析邮件流水质量时，优先查看：
 
 ```text
-processed_data/normalized/bank_transactions_quality_report.md
+processed_data/normalization/bank_transactions_quality_report.md
 ```

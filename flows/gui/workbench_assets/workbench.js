@@ -2,7 +2,7 @@
   "use strict";
   const session = new URLSearchParams(location.search).get("session") || "";
   const state = {
-    workflows: [], active: null, page: "home", lastLogId: 0, logCount: 0, timer: 0, toastTimer: 0, config: null,
+    workflows: [], cleanupTargets: [], active: null, page: "home", lastLogId: 0, logCount: 0, timer: 0, toastTimer: 0, config: null,
     personRows: [], lastStartedWorkflowKey: "", fundPoolReport: null, fundPoolCurrency: "", fundPoolTransactionPage: 1,
     fundPoolDailyBalances: [], fundPoolRangeStart: 0, fundPoolRangeEnd: 0,
   };
@@ -139,7 +139,49 @@
       section.append(heading, cards);
       root.append(section);
     });
+    const maintenance = state.cleanupTargets.filter(item => !query || `${item.title} ${item.description}`.toLowerCase().includes(query));
+    if (maintenance.length) {
+      visibleCount += maintenance.length;
+      const section = document.createElement("section");
+      section.className = "workflow-group";
+      const heading = document.createElement("h3");
+      heading.textContent = "数据维护";
+      const cards = document.createElement("div");
+      cards.className = "workflow-cards";
+      maintenance.forEach(target => {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "workflow-card cleanup-card";
+        card.setAttribute("aria-label", `${target.title}：${target.description}`);
+        const icon = document.createElement("span");
+        icon.className = "icon-tile";
+        icon.setAttribute("aria-hidden", "true");
+        icon.textContent = "⌫";
+        const title = document.createElement("h4");
+        title.textContent = target.title;
+        const description = document.createElement("p");
+        description.textContent = target.description;
+        const arrow = document.createElement("span");
+        arrow.className = "card-arrow";
+        arrow.setAttribute("aria-hidden", "true");
+        arrow.textContent = "↗";
+        card.append(icon, title, description, arrow);
+        card.addEventListener("click", () => clearData(target));
+        cards.append(card);
+      });
+      section.append(heading, cards);
+      root.append(section);
+    }
     $("#home-empty").hidden = visibleCount > 0;
+  }
+
+  async function clearData(target) {
+    const paths = target.paths.map(path => `• ${path}`).join("\n");
+    if (!window.confirm(`${target.title}\n\n${target.description}\n\n将永久删除以下目录中的全部内容：\n${paths}\n\n确定继续吗？`)) return;
+    try {
+      await post("/api/cleanup", { target: target.key });
+      toast(`${target.title}已完成`);
+    } catch (error) { toast(error.message, true); }
   }
 
   function openWorkflow(key) {
@@ -801,6 +843,8 @@
     try {
       const result = await api("/api/workflows");
       state.workflows = result.workflows;
+      const cleanup = await api("/api/cleanup/targets");
+      state.cleanupTargets = cleanup.targets;
       renderHome();
       await loadConfig();
       await pollState();

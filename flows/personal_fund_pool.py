@@ -16,7 +16,7 @@ from flows.workflows.personal_fund_pool import run as run_personal_fund_pool
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="生成个人资金池月度余额与流水汇总")
     parser.add_argument("--config", default="config.yaml", help="Path to config.yaml.")
-    parser.add_argument("--normalized-dir", default="processed_data/normalized")
+    parser.add_argument("--normalized-dir", default="normalized_data")
     parser.add_argument("--output-dir", default="processed_data/fund_pool")
     return parser.parse_args()
 

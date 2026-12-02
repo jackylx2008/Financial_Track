@@ -59,6 +59,59 @@ class HtmlWorkbenchServerTests(unittest.TestCase):
         source = asset.read_text(encoding="utf-8")
         self.assertIn('{ title: "资金池分析", keys: ["fund_pool"] }', source)
 
+    def test_cleanup_api_lists_targets_and_clears_only_requested_target(self) -> None:
+        targets = self._get_json("/api/cleanup/targets")["targets"]
+        self.assertEqual(
+            {item["key"] for item in targets},
+            {"normalized", "email_raw", "pdf_html_review"},
+        )
+
+        normalized = self.project_root / "normalized_data"
+        derived = [
+            self.project_root / "processed_data" / name
+            for name in ("normalization", "fund_pool", "ledger", "review")
+        ]
+        preserved = [self.project_root / "processed_data" / name for name in ("pdf_html_review", "tmp")]
+        normalized.mkdir(parents=True)
+        for folder in derived + preserved:
+            folder.mkdir(parents=True)
+        (normalized / "sample.txt").write_text("sample", encoding="utf-8")
+        request = Request(
+            self.base_url.split("?", 1)[0] + "/api/cleanup",
+            data=json.dumps({"target": "normalized"}).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {self.server.token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urlopen(request, timeout=3) as response:
+            result = json.loads(response.read().decode("utf-8"))
+
+        self.assertEqual(result["status"], "cleared")
+        self.assertFalse(normalized.exists())
+        self.assertTrue(all(not folder.exists() for folder in derived))
+        self.assertTrue(all(folder.is_dir() for folder in preserved))
+
+    def test_cleanup_api_clears_pdf_html_review_data(self) -> None:
+        pdf_review = self.project_root / "processed_data" / "pdf_html_review"
+        pdf_review.mkdir(parents=True)
+        (pdf_review / "sample.json").write_text("{}", encoding="utf-8")
+        request = Request(
+            self.base_url.split("?", 1)[0] + "/api/cleanup",
+            data=json.dumps({"target": "pdf_html_review"}).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {self.server.token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urlopen(request, timeout=3) as response:
+            result = json.loads(response.read().decode("utf-8"))
+
+        self.assertEqual(result["status"], "cleared")
+        self.assertFalse(pdf_review.exists())
+
     def test_config_api_never_exposes_configured_secrets(self) -> None:
         payload = self._get_json("/api/config")
         serialized = json.dumps(payload, ensure_ascii=False)
@@ -106,7 +159,7 @@ class HtmlWorkbenchServerTests(unittest.TestCase):
         self.assertEqual(self._get_json("/api/fund-pool"), expected)
 
     def test_person_fund_search_logs_criteria_and_each_match(self) -> None:
-        normalized = self.project_root / "processed_data" / "normalized"
+        normalized = self.project_root / "normalized_data"
         normalized.mkdir(parents=True)
         records = [
             {"transaction_id": "match-1", "transaction_time": "2025-01-01 08:00:00", "direction": "inflow",

@@ -14,7 +14,7 @@ class NormalizationResultTests(unittest.TestCase):
     def test_loads_unresolved_files_for_gui(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            result = root / "processed_data/normalized/email_normalization_unresolved.json"
+            result = root / "processed_data/normalization/email_normalization_unresolved.json"
             result.parent.mkdir(parents=True)
             result.write_text(
                 json.dumps(
@@ -76,10 +76,10 @@ class NormalizationResultTests(unittest.TestCase):
                 entry_name="test",
             )
 
-            summary = run_bank_normalize(ctx, email_records, manifest, "processed_data/normalized")
+            summary = run_bank_normalize(ctx, email_records, manifest, "processed_data/normalization")
             items = load_unresolved_files(root)
             review_html = (
-                root / "processed_data/normalized/bank_transactions_full_review.html"
+                root / "processed_data/normalization/bank_transactions_full_review.html"
             ).read_text(encoding="utf-8")
 
         self.assertEqual(summary["unresolved_files"], 1)

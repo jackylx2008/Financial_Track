@@ -4,7 +4,9 @@
 raw_data/ 
 data/
 processed_data/
+normalized_data/
 tests/manual_android_capture/
+tests/local_artifacts/
 output/
 input/
 vendor/

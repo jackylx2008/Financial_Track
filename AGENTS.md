@@ -36,7 +36,7 @@
 ```powershell
 $env:PYTHONPATH='.'
 python -m unittest discover -s tests -v
-python -m compileall -q -f -x 'vendor|raw_data|processed_data|logs?|__pycache__' .
+python -m compileall -q -f -x 'vendor|raw_data|processed_data|normalized_data|logs?|__pycache__' .
 python -m flake8 .
 git diff --check
 ```

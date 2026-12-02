@@ -1,8 +1,8 @@
 @echo off
 setlocal
 
-set "ORDER_REVIEW=%~dp0processed_data\normalized\orders_full_review.html"
-set "TAOBAO_REVIEW=%~dp0processed_data\normalized\payment_transactions_full_review.html"
+set "ORDER_REVIEW=%~dp0processed_data\normalization\orders_full_review.html"
+set "TAOBAO_REVIEW=%~dp0processed_data\normalization\payment_transactions_full_review.html"
 set "MISSING=0"
 
 if exist "%ORDER_REVIEW%" (

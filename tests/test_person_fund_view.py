@@ -14,7 +14,7 @@ class PersonFundViewTests(unittest.TestCase):
     def test_jsonl_unicode_line_separator_inside_value_does_not_split_record(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            normalized = root / "processed_data" / "normalized"
+            normalized = root / "normalized_data"
             normalized.mkdir(parents=True)
             row = {
                 "transaction_id": "unicode-separator",
@@ -32,7 +32,7 @@ class PersonFundViewTests(unittest.TestCase):
     def test_search_falls_back_to_icbc_raw_counterparty_fields(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            normalized = root / "processed_data" / "normalized"
+            normalized = root / "normalized_data"
             normalized.mkdir(parents=True)
             records = [
                 {
@@ -70,7 +70,7 @@ class PersonFundViewTests(unittest.TestCase):
             document.close()
             source_csv = raw / "sample.csv"
             source_csv.write_text("date,amount\n2025-01-02,100.00\n", encoding="utf-8")
-            normalized = root / "processed_data" / "normalized"
+            normalized = root / "normalized_data"
             normalized.mkdir(parents=True)
             entry = {
                 "transaction_id": "entry_demo", "transaction_time": "2025-01-02 09:30:00",
@@ -123,7 +123,7 @@ class PersonFundViewTests(unittest.TestCase):
             document.new_page()
             document.save(elsewhere)
             document.close()
-            normalized = root / "processed_data" / "normalized"
+            normalized = root / "normalized_data"
             normalized.mkdir(parents=True)
             entry = {"transaction_id": "entry_demo", "source_records": [{"source_file": str(elsewhere)}]}
             (normalized / "bank_transactions.jsonl").write_text(json.dumps(entry) + "\n", encoding="utf-8")

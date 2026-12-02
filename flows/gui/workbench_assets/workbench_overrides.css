@@ -1,5 +1,7 @@
 .button,.field input[type=text],.field input[type=number],.field input[type=date],.field select,.config-path-row input{font-family:inherit}
 .button{font-size:12px;font-weight:700}
+.cleanup-card .icon-tile{background:#fff0ed;color:var(--danger)}
+.cleanup-card:hover{border-color:#e5aaa3}
 .field input[type=text],.field input[type=number],.field input[type=date],.field select,.config-path-row input{font-size:13px}
 
 /* Keep the email normalization form, unresolved-file list, and live log in one desktop view. */

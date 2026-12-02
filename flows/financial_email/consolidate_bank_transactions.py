@@ -13,7 +13,7 @@
   --email-records        流水邮件记录 JSONL 路径，默认 `raw_data/financial_email/financial_email_records.jsonl`。
   --attachment-manifest  附件提取清单路径，默认 `raw_data/financial_email/extracted_attachments/attachment_extract_manifest.json`。
   --standalone-bank-root 人工放入银行流水文件的目录，默认 `raw_data`。
-  --output-dir           归一化流水输出目录，默认 `processed_data/normalized`。
+  --output-dir           银行流水过程输出目录，默认 `processed_data/normalization`。
 
 示例：
   python flows/financial_email_bot.py --stage normalize
@@ -55,7 +55,7 @@ def parse_args() -> argparse.Namespace:
         default="raw_data/financial_email/extracted_attachments/attachment_extract_manifest.json",
         help="Path to attachment_extract_manifest.json.",
     )
-    parser.add_argument("--output-dir", default="processed_data/normalized", help="Output directory.")
+    parser.add_argument("--output-dir", default="processed_data/normalization", help="Output directory.")
     parser.add_argument("--standalone-bank-root", default="raw_data", help="Standalone bank statement directory.")
     return parser.parse_args()
 

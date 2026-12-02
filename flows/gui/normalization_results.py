@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 
-DEFAULT_UNRESOLVED_PATH = Path("processed_data/normalized/email_normalization_unresolved.json")
+DEFAULT_UNRESOLVED_PATH = Path("processed_data/normalization/email_normalization_unresolved.json")
 
 
 def load_unresolved_files(

@@ -16,7 +16,7 @@
 
 - 原始数据目录：`raw_data/`
   - 只保存不同渠道采集到的原始数据、附件、截图、邮件、AI JSON 等。
-- 归一化和财务中间层目录：`processed_data/normalized/`
+- 供后续业务使用的归一化数据目录：`normalized_data/`
   - `bank_transactions.jsonl/json`
   - `orders.jsonl/json`
   - `financial_transactions.jsonl/json`
@@ -183,8 +183,8 @@ flows/modules/ledger_report_workbook.py
 输入：
 
 ```text
-processed_data/normalized/financial_transactions.jsonl
-processed_data/normalized/financial_transaction_links.jsonl
+processed_data/normalization/financial_transactions.jsonl
+processed_data/normalization/financial_transaction_links.jsonl
 ```
 
 输出：

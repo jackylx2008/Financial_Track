@@ -11,16 +11,16 @@ class ReviewLauncherTests(unittest.TestCase):
     def test_bank_launcher_uses_project_relative_review_path(self) -> None:
         text = (PROJECT_ROOT / "open_bank_review.bat").read_text(encoding="utf-8")
 
-        self.assertIn("%~dp0processed_data\\normalized\\bank_transactions_full_review.html", text)
+        self.assertIn("%~dp0processed_data\\normalization\\bank_transactions_full_review.html", text)
         self.assertIn('start "" "%REVIEW_FILE%"', text)
         self.assertNotIn("D:\\", text)
 
     def test_consumption_launcher_opens_orders_and_taobao_payment_reviews(self) -> None:
         text = (PROJECT_ROOT / "open_consumption_review.bat").read_text(encoding="utf-8")
 
-        self.assertIn("%~dp0processed_data\\normalized\\orders_full_review.html", text)
+        self.assertIn("%~dp0processed_data\\normalization\\orders_full_review.html", text)
         self.assertIn(
-            "%~dp0processed_data\\normalized\\payment_transactions_full_review.html",
+            "%~dp0processed_data\\normalization\\payment_transactions_full_review.html",
             text,
         )
         self.assertIn('start "" "%ORDER_REVIEW%"', text)
@@ -36,7 +36,7 @@ class ReviewLauncherTests(unittest.TestCase):
         self.assertNotIn(b"\r\n", content)
         self.assertIn('SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"', text)
         self.assertIn(
-            'REVIEW_FILE="$SCRIPT_DIR/processed_data/normalized/'
+            'REVIEW_FILE="$SCRIPT_DIR/processed_data/normalization/'
             'bank_transactions_full_review.html"',
             text,
         )
@@ -51,12 +51,12 @@ class ReviewLauncherTests(unittest.TestCase):
 
         self.assertNotIn(b"\r\n", content)
         self.assertIn(
-            'ORDER_REVIEW="$SCRIPT_DIR/processed_data/normalized/'
+            'ORDER_REVIEW="$SCRIPT_DIR/processed_data/normalization/'
             'orders_full_review.html"',
             text,
         )
         self.assertIn(
-            'TAOBAO_REVIEW="$SCRIPT_DIR/processed_data/normalized/'
+            'TAOBAO_REVIEW="$SCRIPT_DIR/processed_data/normalization/'
             'payment_transactions_full_review.html"',
             text,
         )

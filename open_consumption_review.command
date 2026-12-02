@@ -3,8 +3,8 @@
 set -u
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-ORDER_REVIEW="$SCRIPT_DIR/processed_data/normalized/orders_full_review.html"
-TAOBAO_REVIEW="$SCRIPT_DIR/processed_data/normalized/payment_transactions_full_review.html"
+ORDER_REVIEW="$SCRIPT_DIR/processed_data/normalization/orders_full_review.html"
+TAOBAO_REVIEW="$SCRIPT_DIR/processed_data/normalization/payment_transactions_full_review.html"
 MISSING=0
 
 if [ -f "$ORDER_REVIEW" ]; then

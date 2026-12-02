@@ -2,7 +2,7 @@
 """统一交易归一化工具
 
 用途：
-  汇总已经结构化的银行/邮件流水和订单截图结果，形成可追溯、可去重的 normalized 中间层。
+  汇总银行/邮件流水和订单截图结果；三类下游 JSONL 写入 normalized_data，合并事实和审核产物写入 processed_data/normalization。
 
 配置文件：
   默认读取项目根目录 ``config.yaml`` 和本地 ``common.env``，用于统一日志、服务和路径环境。
@@ -10,7 +10,7 @@
 可选参数：
   --config               配置文件路径。
   --source               可重复指定 bank、orders 或 all。
-  --output-dir           normalized 输出目录。
+  --output-dir           三类归一化 JSONL 输出目录，默认 normalized_data。
   --email-records        邮件记录 JSONL。
   --attachment-manifest  附件提取清单。
   --standalone-bank-root 人工放入银行流水文件的目录。
@@ -22,7 +22,7 @@
   python flows/normalize_transactions.py --source all
 
 输出：
-  默认写入 ``processed_data/normalized``，并向控制台输出 JSON 汇总。
+  默认写入 ``normalized_data``，并向控制台输出 JSON 汇总。
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--output-dir",
-        default="processed_data/normalized",
+        default="normalized_data",
         help="Output directory for normalized records.",
     )
     parser.add_argument(

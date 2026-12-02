@@ -32,6 +32,7 @@ from flows.gui.workflows import (
     workflows_for_android_apps,
 )
 from flows.modules.android_capture_config import load_android_app_configs
+from flows.modules.business_data_cleanup import clear_business_data, cleanup_targets
 from flows.modules.config_loader import get_cloudstation_root, load_config
 from flows.modules.icbc_credit_pdf_source_review import (
     load_icbc_credit_pdf_groups,
@@ -139,6 +140,26 @@ class HtmlWorkbenchServer:
 
     def workflow_payload(self) -> list[dict[str, Any]]:
         return [_workflow_to_dict(item) for item in self.workflows]
+
+    def cleanup_payload(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "key": target.key,
+                "title": target.title,
+                "description": target.description,
+                "paths": [str(path) for path in target.paths],
+            }
+            for target in cleanup_targets(self.project_root, self.config).values()
+        ]
+
+    def cleanup_data(self, key: str) -> dict[str, Any]:
+        with self._lock:
+            if self.runner.running or self._status in {"运行中", "正在取消"}:
+                raise ValueError("工作流运行期间不能清理数据")
+            result = clear_business_data(self.project_root, self.config, key)
+        title = next(item["title"] for item in self.cleanup_payload() if item["key"] == key)
+        self._append_log(f"已清理 [{title}]：{'；'.join(result['paths'])}", "success")
+        return result
 
     def state(self, after: int = 0) -> dict[str, Any]:
         with self._lock:
@@ -308,7 +329,7 @@ class HtmlWorkbenchServer:
         self,
         key: str,
     ) -> tuple[Path, Callable[[dict[str, object]], dict[str, object]] | None]:
-        normalized = self.project_root / "processed_data/normalized"
+        normalized = self.project_root / "processed_data/normalization"
         targets = {
             "bank": normalized / "bank_transactions_full_review.html",
             "payment": normalized / "payment_transactions_full_review.html",
@@ -457,6 +478,8 @@ def _handler_factory(app: HtmlWorkbenchServer) -> type[BaseHTTPRequestHandler]:
                 return
             if parsed.path == "/api/workflows":
                 self._send_json({"workflows": app.workflow_payload()})
+            elif parsed.path == "/api/cleanup/targets":
+                self._send_json({"targets": app.cleanup_payload()})
             elif parsed.path == "/api/state":
                 after = int(parse_qs(parsed.query).get("after", ["0"])[0] or 0)
                 self._send_json(app.state(after))
@@ -514,6 +537,8 @@ def _handler_factory(app: HtmlWorkbenchServer) -> type[BaseHTTPRequestHandler]:
                     result = app.cancel()
                 elif parsed.path == "/api/logs/clear":
                     result = app.clear_logs()
+                elif parsed.path == "/api/cleanup":
+                    result = app.cleanup_data(str(payload.get("target", "")))
                 elif parsed.path == "/api/config/reload":
                     result = app.reload_config(str(payload.get("path", "")))
                 elif parsed.path == "/api/browse":

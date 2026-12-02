@@ -196,7 +196,7 @@ def _ledger(values: Values) -> tuple[str, list[str]]:
 def _fund_pool(values: Values) -> tuple[str, list[str]]:
     args: list[str] = []
     _add(args, "--config", values.get("config", "config.yaml"))
-    _add(args, "--normalized-dir", values.get("normalized_dir", "processed_data/normalized"))
+    _add(args, "--normalized-dir", values.get("normalized_dir", "normalized_data"))
     _add(args, "--output-dir", values.get("output_dir", "processed_data/fund_pool"))
     return "personal_fund_pool.py", args
 
@@ -209,7 +209,7 @@ def _review(values: Values) -> tuple[str, list[str]]:
         _add(args, "--ledger-dir", values["input_dir"] or "processed_data/ledger")
         _add(args, "--output", values["output"] or "processed_data/review/ledger_review.xlsx")
         return "ledger_review_export.py", args
-    _add(args, "--normalized-dir", values["input_dir"] or "processed_data/normalized")
+    _add(args, "--normalized-dir", values["input_dir"] or "processed_data/normalization")
     _add(args, "--output", values["output"] or "processed_data/review/financial_transactions_review.xlsx")
     return "normalized_review_export.py", args
 
@@ -371,7 +371,7 @@ WORKFLOWS: tuple[WorkflowSpec, ...] = (
         (
             FieldSpec("config", "配置文件", "file", "config.yaml", required=True),
             FieldSpec("source", "数据来源", "choice", "all", ("all", "bank", "orders")),
-            FieldSpec("output_dir", "输出目录", "directory", "processed_data/normalized"),
+            FieldSpec("output_dir", "输出目录", "directory", "normalized_data"),
             FieldSpec("email_records", "邮件记录 JSONL", "file", "raw_data/financial_email/financial_email_records.jsonl"),
             FieldSpec("attachment_manifest", "附件提取清单", "file", "raw_data/financial_email/extracted_attachments/attachment_extract_manifest.json"),
             FieldSpec("order_json_root", "订单 JSON 根目录", "directory", "raw_data/order_json"),
@@ -384,7 +384,7 @@ WORKFLOWS: tuple[WorkflowSpec, ...] = (
         "以银行/支付事实为主，关联订单明细并生成最终 ledger 与质量报告。",
         (
             FieldSpec("config", "配置文件", "file", "config.yaml", required=True),
-            FieldSpec("normalized_dir", "Normalized 目录", "directory", "processed_data/normalized"),
+            FieldSpec("normalized_dir", "归一化过程目录", "directory", "processed_data/normalization"),
             FieldSpec("output_dir", "Ledger 输出目录", "directory", "processed_data/ledger"),
         ),
         _ledger,
@@ -395,7 +395,7 @@ WORKFLOWS: tuple[WorkflowSpec, ...] = (
         "以 2015-01-01 当天银行账户余额合计作为初始池余额，按币种汇总后续现金流，池余额可正可负；本人账户互转不改变池余额，也不追踪池内现金流来自哪笔收入。",
         (
             FieldSpec("config", "配置文件", "file", "config.yaml", required=True),
-            FieldSpec("normalized_dir", "Normalized 目录", "directory", "processed_data/normalized"),
+            FieldSpec("normalized_dir", "Normalized 目录", "directory", "normalized_data"),
             FieldSpec("output_dir", "资金池输出目录", "directory", "processed_data/fund_pool"),
         ),
         _fund_pool,

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
+import tempfile
 from typing import Any
 
 from flows.context import AppContext
@@ -23,6 +25,7 @@ from flows.modules.transaction_traceability import (
     enrich_bank_source_provenance,
     write_history,
 )
+from flows.modules.source_processing_audit import build_source_processing_audit
 
 
 logger = logging.getLogger(__name__)
@@ -90,6 +93,12 @@ def run(
         email_records_file,
         attachment_manifest_file,
     )
+    source_audit_stats = build_source_processing_audit(
+        output_path / "source_processing_audit.sqlite3",
+        ctx.project_root,
+        deduped_transactions,
+        email_records_file,
+    )
     flow_hash_stats = assign_flow_hashes(deduped_transactions, "transaction_id")
     trace_stats, superseded = apply_record_traceability(
         deduped_transactions,
@@ -98,10 +107,7 @@ def run(
     )
     history_added = write_history(history_path, superseded, "transaction_id")
 
-    with jsonl_path.open("w", encoding="utf-8") as file:
-        for transaction in deduped_transactions:
-            file.write(json.dumps(transaction, ensure_ascii=False, sort_keys=True))
-            file.write("\n")
+    _write_jsonl_atomically(jsonl_path, deduped_transactions)
     json_path.write_text(json.dumps(deduped_transactions, ensure_ascii=False, indent=2), encoding="utf-8")
     report_path.write_text(
         build_quality_report(
@@ -185,6 +191,7 @@ def run(
         "history": str(history_path),
         "history_records_added": history_added,
         "source_hashes": source_hash_stats,
+        "source_processing_audit": source_audit_stats,
         "flow_hashes": flow_hash_stats,
         "traceability": trace_stats,
         "ai_fallback": ai_fallback.stats(),
@@ -197,3 +204,28 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
     if not path.is_file():
         return []
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _write_jsonl_atomically(path: Path, records: list[dict[str, Any]]) -> None:
+    """Write a complete UTF-8 JSONL file before replacing the prior output."""
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="\n",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as file:
+            temporary_path = Path(file.name)
+            for record in records:
+                file.write(json.dumps(record, ensure_ascii=False, sort_keys=True))
+                file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        if temporary_path is not None and temporary_path.exists():
+            temporary_path.unlink()

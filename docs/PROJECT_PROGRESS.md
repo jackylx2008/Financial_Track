@@ -38,8 +38,8 @@ Financial Track 是个人消费与银行流水的本地化采集、整理和账�
 - 拼多多、美团截图可调用外部项目提供的 OpenAI 兼容视觉模型识别为订单 JSON。
 - 邮件/PDF 可通过 IMAP 或本地 `.eml` 导入，保存为安卓流水的校验对账材料。
 - 邮件附件支持密码清单准备、按密码规则解密/解压，以及可选 GPU 破解阶段。
-- 银行流水和订单 JSON 已汇总到 `processed_data/normalized/` 中间层。
-- 已建立 `financial_transactions` 财务事实层和 `financial_transaction_links` 订单/付款关联层。
+- 银行流水、支付宝/微信记录和购物/服务订单分别以原有记录结构输出到 `normalized_data/` 三份 JSONL，供后续业务读取。
+- `processed_data/normalization/` 保存归一化过程产物，包括 `financial_transactions` 财务事实层、订单/付款关联、审核页和质量报告。
 - 已实现最终账本 `ledger` 构建，账本以银行/支付流水为主，订单只补充消费明细。
 - 已实现按月份拆分的人工校核 Excel：`processed_data/review/ledger_review.xlsx`。
 
@@ -82,10 +82,11 @@ raw_data/financial_email/attachment_inventory.json
 raw_data/financial_email/extracted_attachments/attachment_extract_manifest.json
 raw_data/order_json/pdd/
 raw_data/order_json/meituan/
-processed_data/normalized/bank_transactions.jsonl
-processed_data/normalized/orders.jsonl
-processed_data/normalized/financial_transactions.jsonl
-processed_data/normalized/financial_transaction_links.jsonl
+normalized_data/bank_transactions.jsonl
+normalized_data/payment_transactions.jsonl
+normalized_data/service_transactions.jsonl
+processed_data/normalization/financial_transactions.jsonl
+processed_data/normalization/financial_transaction_links.jsonl
 processed_data/ledger/ledger_entries.jsonl
 processed_data/ledger/ledger_entries.json
 processed_data/ledger/ledger_quality_report.md

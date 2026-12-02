@@ -147,7 +147,7 @@ def read_source_file(project_root: Path, entry_id: str, source_index: int) -> tu
 
 
 def _entries(project_root: Path) -> list[dict[str, Any]]:
-    path = project_root / "processed_data" / "normalized" / "bank_transactions.jsonl"
+    path = project_root / "normalized_data" / "bank_transactions.jsonl"
     if not path.is_file():
         return []
     result = []

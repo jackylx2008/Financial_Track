@@ -1,7 +1,7 @@
 @echo off
 setlocal
 
-set "REVIEW_FILE=%~dp0processed_data\normalized\bank_transactions_full_review.html"
+set "REVIEW_FILE=%~dp0processed_data\normalization\bank_transactions_full_review.html"
 
 if not exist "%REVIEW_FILE%" (
     echo Bank review HTML was not found:

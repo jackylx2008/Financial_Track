@@ -28,7 +28,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from logging_config import configure_utf8_stdio, setup_logger
 
 
-DEFAULT_NORMALIZED = PROJECT_ROOT / "processed_data" / "normalized" / "bank_transactions.jsonl"
+DEFAULT_NORMALIZED = PROJECT_ROOT / "normalized_data" / "bank_transactions.jsonl"
 DEFAULT_PDF_ROOT = PROJECT_ROOT / "raw_data" / "bank" / "工商银行"
 NAME_FIELDS = {"counterparty", "merchant", "对方户名", "对方名称", "交易对方", "收款方", "付款方"}
 ACCOUNT_FIELDS = {
