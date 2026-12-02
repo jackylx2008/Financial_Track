@@ -10,8 +10,8 @@ tests/local_artifacts/
 output/
 input/
 vendor/
-dwg/
-dxf/
+docs/
+
 private.yaml
 # AutoCAD lock files
 *.dwg
