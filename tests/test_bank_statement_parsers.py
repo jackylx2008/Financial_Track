@@ -1002,7 +1002,7 @@ class FilteringAndReviewTests(unittest.TestCase):
         self.assertEqual(html.count('"refund_pair_type":"partial"'), 2)
         self.assertEqual(html.count('"refund_difference":"96.00"'), 2)
         self.assertIn('"summary_outflow_value":96.0', html)
-        self.assertEqual(review_rows["fee-purchase"]["refund_received_amount"], "24800.00")
+        self.assertEqual(review_rows["fee-purchase"]["refund_received_amount"], "24,800.00")
         self.assertEqual(review_rows["fee-refund"]["refund_pair_type"], "small_difference")
         self.assertFalse(review_rows["competing-partial-refund"]["is_refund_pair"])
         self.assertFalse(review_rows["gas-payment"]["is_refund_pair"])

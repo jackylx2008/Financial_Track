@@ -37,8 +37,14 @@ def read_standalone_bank_transactions(
     failures: list[str] = []
     unresolved_files: list[dict[str, str]] = []
     files_seen = 0
-    for filename, metadata in STANDALONE_BANK_FILES.items():
-        path = root / filename
+    bank_files = [(root / filename, metadata) for filename, metadata in STANDALONE_BANK_FILES.items()]
+    ceb_directory = root / "bank" / "光大银行"
+    bank_files.extend(
+        (path, {"bank_key": "ceb", "bank_name": "光大银行"})
+        for path in sorted(ceb_directory.rglob("*"))
+        if path.is_file() and path.suffix.casefold() == ".xls" and not path.name.startswith("~$")
+    )
+    for path, metadata in bank_files:
         if not path.is_file():
             continue
         files_seen += 1

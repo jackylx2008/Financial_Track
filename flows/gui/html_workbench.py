@@ -32,6 +32,9 @@ from flows.gui.workflows import (
     workflows_for_android_apps,
 )
 from flows.modules.android_capture_config import load_android_app_configs
+from flows.modules.amount_display import format_amount
+from flows.modules.bank_balance_snapshot import load_bank_balance_snapshot
+from flows.modules.person_search_history import load_search_history, save_search_history
 from flows.modules.business_data_cleanup import clear_business_data, cleanup_targets
 from flows.modules.config_loader import get_cloudstation_root, load_config
 from flows.modules.icbc_credit_pdf_source_review import (
@@ -275,7 +278,7 @@ class HtmlWorkbenchServer:
             self._append_log(
                 f"排除 {index}/{result['excluded_count']}：{row.get('date') or '无日期'}；"
                 f"对方={row.get('person') or '未知'}；命中排除词={'、'.join(row.get('excluded_by', []))}；"
-                f"金额={row.get('amount') or '未知'} {row.get('currency') or ''}；摘要={summary}；"
+                f"金额={format_amount(row.get('amount'), missing='未知')} {row.get('currency') or ''}；摘要={summary}；"
                 f"流水ID={row.get('entry_id') or '未知'}。",
                 "warning",
             )
@@ -290,7 +293,7 @@ class HtmlWorkbenchServer:
             self._append_log(
                 f"匹配 {index}/{len(rows)}：{row.get('date') or '无日期'}；对方={row.get('person') or '未知'}；"
                 f"本方账户={row.get('our_account') or '未知'}；对方账号={row.get('counterparty_account') or '未知'}；"
-                f"{row.get('type')}；金额={row.get('amount') or '未知'} {row.get('currency') or ''}；"
+                f"{row.get('type')}；金额={format_amount(row.get('amount'), missing='未知')} {row.get('currency') or ''}；"
                 f"命中词={'、'.join(row.get('matched_keywords', [])) or '全部'}；摘要={summary}；"
                 f"来源定位={source_pages}；流水ID={row.get('entry_id') or '未知'}。",
                 "info",
@@ -494,6 +497,22 @@ def _handler_factory(app: HtmlWorkbenchServer) -> type[BaseHTTPRequestHandler]:
                     self._send_json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
                 except (OSError, ValueError, json.JSONDecodeError) as exc:
                     self._send_json({"error": f"读取个人资金池数据失败：{exc}"}, HTTPStatus.BAD_REQUEST)
+            elif parsed.path == "/api/bank-balances":
+                try:
+                    selected_date = parse_qs(parsed.query).get("date", [""])[0]
+                    settings = app.config.get("bank_balance_snapshot", {})
+                    path = app._resolve_path(str(settings.get("input_path") or "normalized_data/bank_transactions.jsonl"))
+                    self._send_json(load_bank_balance_snapshot(path, selected_date, settings.get("account_rules")))
+                except FileNotFoundError:
+                    self._send_json({"error": "未找到银行归一化数据，请先运行交易归一化。"}, HTTPStatus.NOT_FOUND)
+                except (ValueError, OSError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            elif parsed.path == "/api/person-funds/history":
+                try:
+                    with app._lock:
+                        self._send_json(load_search_history(app.project_root))
+                except (ValueError, OSError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
             elif parsed.path == "/api/person-funds":
                 query = parse_qs(parsed.query)
                 person = query.get("person", [""])[0]
@@ -531,6 +550,11 @@ def _handler_factory(app: HtmlWorkbenchServer) -> type[BaseHTTPRequestHandler]:
                 payload = self._payload()
                 if parsed.path == "/api/preview":
                     result = app.preview(str(payload.get("workflow", "")), payload.get("values", {}))
+                elif parsed.path == "/api/person-funds/history":
+                    with app._lock:
+                        result = save_search_history(
+                            app.project_root, payload.get("person", ""), payload.get("exclude", ""),
+                        )
                 elif parsed.path == "/api/start":
                     result = app.start_workflow(str(payload.get("workflow", "")), payload.get("values", {}))
                 elif parsed.path == "/api/cancel":

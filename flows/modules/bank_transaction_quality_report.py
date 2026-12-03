@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from flows.modules.amount_display import format_amount
+
 
 def build_quality_report(
     *,
@@ -75,6 +77,6 @@ def build_quality_report(
         for item in review_records:
             lines.append(
                 f"- id={item.get('transaction_id')} bank={item.get('bank_key')} time={item.get('transaction_time')} "
-                f"amount={item.get('signed_amount')} warnings={','.join(item.get('warnings', []))}"
+                f"amount={format_amount(item.get('signed_amount'))} warnings={','.join(item.get('warnings', []))}"
             )
     return "\n".join(lines) + "\n"

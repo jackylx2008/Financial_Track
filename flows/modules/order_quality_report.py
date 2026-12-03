@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from flows.modules.amount_display import format_amount
+
 
 REVIEW_WARNINGS = {
     "missing_paid_amount",
@@ -66,7 +68,7 @@ def build_order_quality_report(
         lines.append(
             "- "
             f"{order.get('platform', '')} | {order.get('order_time', '')} | "
-            f"{order.get('merchant', '')} | {order.get('paid_amount', '')} | "
+            f"{order.get('merchant', '')} | {format_amount(order.get('paid_amount'))} | "
             f"{','.join(order.get('warnings', []))}"
         )
     lines.append("")

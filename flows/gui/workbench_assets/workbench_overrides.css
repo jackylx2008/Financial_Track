@@ -2,6 +2,19 @@
 .button{font-size:12px;font-weight:700}
 .cleanup-card .icon-tile{background:#fff0ed;color:var(--danger)}
 .cleanup-card:hover{border-color:#e5aaa3}
+.bank-balances-table{min-width:720px;width:100%;table-layout:fixed}
+.bank-balances-table .bank-col{width:12%}
+.bank-balances-table .account-col{width:9%}
+.bank-balances-table .currency-col{width:8%}
+.bank-balances-table .balance-col{width:14%}
+.bank-balances-table .date-col{width:20%}
+.bank-balances-table .amount-col{width:13%}
+.bank-balances-table .summary-col{width:24%}
+#bank-balances-page .bank-balances-table th,#bank-balances-page .bank-balances-table td{padding:10px 8px;min-width:0;max-width:none;white-space:normal;overflow-wrap:anywhere}
+.bank-balances-table td:nth-child(4),.bank-balances-table td:nth-child(6){text-align:right;font-variant-numeric:tabular-nums}
+.bank-balances-table tfoot{background:var(--mint);font-weight:700}
+.bank-balances-table tfoot th:nth-child(2){text-align:right}
+#bank-balances-page .bank-balances-table tfoot th{position:static;background:var(--mint)}
 .field input[type=text],.field input[type=number],.field input[type=date],.field select,.config-path-row input{font-size:13px}
 
 /* Keep the email normalization form, unresolved-file list, and live log in one desktop view. */
@@ -170,3 +183,5 @@ body.email-normalize-page .unresolved-panel .empty-state{padding:10px;text-align
 /* Person-to-person ledger and masked source preview. */
 .person-filter{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}.person-filter label{font-weight:700}.person-filter input,.person-filter select{min-width:200px;height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:#fff;color:var(--ink);font:inherit}.person-table-wrap{overflow:auto;max-height:62vh}.person-table{width:100%;border-collapse:collapse;font-size:12px}.person-table th,.person-table td{padding:10px 9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;min-width:78px}.person-table th{position:sticky;top:0;background:#f4f7f3;z-index:1}.person-table td:nth-child(5),.person-table td:nth-child(6){min-width:180px;max-width:300px;overflow-wrap:anywhere}.other-account{display:block;margin-top:5px;color:var(--muted)}.source-link-button{border:0;background:none;color:var(--brand);text-decoration:underline;cursor:pointer;font:inherit;white-space:normal;text-align:left;display:block;margin:2px 0}.person-direction{font-weight:700;white-space:nowrap}.person-direction.out{color:#c0392b}.person-direction.in{color:#198754}.person-direction.unknown{color:var(--muted)}.person-evidence{position:fixed;inset:3vh 3vw;margin:auto;padding:22px;width:94vw;max-width:1500px;height:94vh;max-height:94vh;overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink);box-shadow:0 20px 80px #0005}.person-evidence::backdrop{background:#10201dcc}.evidence-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.evidence-grid h3{font-size:13px}.evidence-grid img,.evidence-grid iframe{display:block;width:100%;min-height:360px;border:1px solid var(--line);border-radius:8px;background:#f4f5f2}.evidence-grid img{object-fit:contain}.evidence-grid iframe{height:72vh}.person-table-wrap .empty-state{padding:20px}
 @media(max-width:760px){.evidence-grid{grid-template-columns:1fr}.evidence-grid iframe{height:48vh}.person-filter{align-items:flex-start;flex-direction:column}.person-filter input,.person-filter select{width:100%}.person-evidence{inset:1vh 2vw;width:96vw;height:98vh;max-height:98vh;padding:14px}}
+
+.person-filter #person-print{margin-left:auto;white-space:nowrap}

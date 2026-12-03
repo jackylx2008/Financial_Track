@@ -1,4 +1,12 @@
+bank_balance_snapshot:
+  input_path: normalized_data/bank_transactions.jsonl
+  account_rules: ${BANK_BALANCE_ACCOUNT_RULES_JSON:-[]}
+
+# 金额展示固定采用逗号千分位及两位小数，无需配置；业务金额存储格式不变。
 app:
+  # 人员资金往来检索历史自动保存在 person_fund_search_history.local.json（Git 忽略）。
+  # 无需配置；删除此本地文件可清除上次输入和历史下拉选项。
+  # 人员资金往来“打印 PDF”固定使用横向 A4、分页重复表头，无需配置。
   log_level: ${LOG_LEVEL:-INFO}
   output_dir: ${OUTPUT_DIR:-./output}
 

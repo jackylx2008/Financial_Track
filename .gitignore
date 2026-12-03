@@ -235,6 +235,8 @@ log/
 logs/
 .pytest_tmp/
 pdf_ocr_crop_positions.local.json
+person_fund_search_history.local.json
+person_fund_search_history.local.tmp
 
 # Debug scripts
 debug_*.py

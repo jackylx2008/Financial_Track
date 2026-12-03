@@ -43,17 +43,65 @@
     $("#fund-pool-page").hidden = name !== "fund_pool";
     $("#config-page").hidden = name !== "config";
     $("#person-funds-page").hidden = name !== "person-funds";
+    $("#bank-balances-page").hidden = name !== "bank-balances";
     $$(".nav-button").forEach(button => button.classList.toggle("active", button.dataset.page === (name === "workflow" || name === "fund_pool" ? "home" : name)));
     if (name === "config") loadConfig();
     if (name === "person-funds") renderPersonRows([]);
     $("#main-content").focus({ preventScroll: true });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
-  async function loadPersonFunds(person = $("#person-name").value) {
+  async function loadBankBalances(event) {
+    event.preventDefault();
+    const status = $("#bank-balances-status"), button = $("#bank-balances-query");
+    const body = $("#bank-balances-rows"), footer = $("#bank-balances-totals");
+    body.replaceChildren(); footer.replaceChildren(); button.disabled = true;
+    status.textContent = "正在查询…";
+    try {
+      const result = await api(`/api/bank-balances?date=${encodeURIComponent($("#bank-balances-date").value)}`);
+      result.rows.forEach(row => {
+        const tr = document.createElement("tr");
+        [row.bank, row.account_tail || row.account, row.currency, row.balance === null ? "缺少余额" : formatAmount(row.balance), row.date, formatAmount(row.amount), row.summary].forEach(value => {
+          const td = document.createElement("td"); td.textContent = value || "—"; tr.append(td);
+        });
+        body.append(tr);
+      });
+      result.totals.forEach(total => {
+        const tr = document.createElement("tr"), label = document.createElement("th"), value = document.createElement("th");
+        label.colSpan = 3;
+        label.textContent = `总余额 · ${total.currency}${total.missing_count ? `（已知余额小计，${total.missing_count} 个账户缺少余额）` : ""}`;
+        value.textContent = formatAmount(total.balance);
+        const remaining = document.createElement("td"); remaining.colSpan = 3;
+        tr.append(label, value, remaining); footer.append(tr);
+      });
+      status.textContent = `截至 ${result.date} 23:59:59，共 ${result.rows.length} 个账户币种组合${result.rows.length ? "（同一账户按币种分行）。" : "，没有符合条件的银行记录。"}${result.invalid_date_count ? ` ${result.invalid_date_count} 条记录日期无效，未参与查询。` : ""}`;
+    } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; }
+  }
+  function renderPersonHistory(history, restore = false) {
+    for (const [field, id] of [["person", "person-name"], ["exclude", "person-exclude"]]) {
+      const list = $(`#${id}-history`);
+      list.replaceChildren();
+      history[`${field}_history`].forEach(value => {
+        const option = document.createElement("option");
+        option.value = value;
+        list.append(option);
+      });
+      if (restore) $(`#${id}`).value = history[field];
+    }
+  }
+  async function restorePersonHistory() {
+    try { renderPersonHistory(await api("/api/person-funds/history"), true); }
+    catch (error) { toast(`读取检索历史失败：${error.message}`, true); }
+  }
+  async function loadPersonFunds(person = $("#person-name").value, remember = true) {
+    const exclude = $("#person-exclude").value.trim();
+    if (remember) {
+      try { renderPersonHistory(await post("/api/person-funds/history", { person, exclude })); }
+      catch (error) { toast(`保存检索历史失败：${error.message}`, true); }
+    }
     try {
       const sort = $("#person-sort").value;
       if (!person.trim()) { renderPersonRows([]); return; }
-      const exclude = $("#person-exclude").value.trim();
       const result = await api(`/api/person-funds?person=${encodeURIComponent(person || "")}&sort=${sort}&exclude=${encodeURIComponent(exclude)}`);
       state.personRows = result.rows;
       renderPersonRows(result.rows);
@@ -61,6 +109,9 @@
     } catch (error) { toast(error.message, true); }
   }
   function renderPersonRows(rows) {
+      state.personRows = rows;
+      $("#person-print").disabled = rows.length === 0;
+      $("#person-count").textContent = `${rows.length} 条`;
       const body = $("#person-funds-body"); body.replaceChildren();
       rows.forEach(row => {
         const tr = document.createElement("tr");
@@ -69,7 +120,7 @@
         type.className = `person-direction ${direction}`;
         type.textContent = direction === "out" ? "← 转出" : direction === "in" ? "转入 →" : "未知";
         tr.append(type);
-        [row.amount ? `${row.amount} ${row.currency}` : "—", row.summary].forEach(value => { const td = document.createElement("td"); td.textContent = value || "—"; tr.append(td); });
+        [`${formatAmount(row.amount)} ${row.currency || ""}`.trim(), row.summary].forEach(value => { const td = document.createElement("td"); td.textContent = value || "—"; tr.append(td); });
         const accounts = document.createElement("td");
         accounts.append(document.createTextNode(`本方：${row.our_account || "未知"}`));
         const otherAccount = document.createElement("span"); otherAccount.className = "other-account";
@@ -93,11 +144,59 @@
   }
   function showEvidence(row, sourceIndex, page) {
     const query = `entry=${encodeURIComponent(row.entry_id)}&source=${sourceIndex}&session=${encodeURIComponent(session)}`;
-    $("#evidence-title").textContent = `${row.date} · ${row.person} · ${row.amount} ${row.currency}`;
+    $("#evidence-title").textContent = `${row.date} · ${row.person} · ${formatAmount(row.amount)} ${row.currency}`;
     $("#evidence-image").src = `/api/person-funds/screenshot?${query}`;
     const pdf = `/api/person-funds/pdf?${query}`;
     $("#evidence-pdf").src = `${pdf}#page=${page}`;
     $("#person-evidence").showModal();
+  }
+  function personPrintDocument() {
+    // Clone the whole result table, including rows outside the scroll viewport.
+    const report = document.implementation.createHTMLDocument("人员资金往来");
+    report.documentElement.lang = "zh-CN";
+    const meta = report.createElement("meta"); meta.setAttribute("charset", "utf-8"); report.head.append(meta);
+    const style = report.createElement("style");
+    style.textContent = `
+      @page { size: A4 landscape; margin: 12mm; }
+      body { margin: 0; color: #111; font: 9pt "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+      h1 { font-size: 16pt; margin: 0 0 4mm; }
+      p { margin: 0 0 4mm; }
+      table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+      thead { display: table-header-group; }
+      tr { break-inside: avoid; page-break-inside: avoid; }
+      th, td { border: 0.2mm solid #999; padding: 2mm; text-align: left; vertical-align: top;
+        white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+      th { background: #eee; font-weight: bold; }
+      th:nth-child(1) { width: 11%; } th:nth-child(2) { width: 7%; }
+      th:nth-child(3) { width: 6%; } th:nth-child(4) { width: 10%; }
+      th:nth-child(5) { width: 19%; } th:nth-child(6) { width: 21%; }
+      th:nth-child(7) { width: 26%; }
+      .other-account, .source-link-button { display: block; margin-top: 1mm; }
+    `;
+    report.head.append(style);
+    const title = report.createElement("h1"); title.textContent = "人员资金往来";
+    const count = report.createElement("p"); count.textContent = `检索结果：${state.personRows.length} 条`;
+    const table = $("#person-funds-page .person-table").cloneNode(true);
+    // Source locations are plain text in print, without session URLs or controls.
+    table.querySelectorAll("button, a").forEach(link => {
+      const text = report.createElement("span");
+      text.className = "source-link-button"; text.textContent = link.textContent; link.replaceWith(text);
+    });
+    table.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
+    report.body.append(title, count, table);
+    return `<!DOCTYPE html>${report.documentElement.outerHTML}`;
+  }
+  async function printPersonFunds() {
+    if (!state.personRows.length) { toast("请先检索需要打印的流水。", true); return; }
+    const popup = window.open("", "_blank");
+    if (!popup) { toast("打印窗口被浏览器拦截，请允许弹出窗口后重试。", true); return; }
+    popup.opener = null;
+    popup.document.open(); popup.document.write(personPrintDocument()); popup.document.close();
+    try {
+      await popup.document.fonts.ready;
+      if (popup.closed) return;
+      popup.focus(); popup.print();
+    } catch (error) { toast(`打开打印预览失败：${error.message}`, true); }
   }
   function renderHome(filter = "") {
     const root = $("#workflow-groups");
@@ -655,10 +754,17 @@
     if (currency) renderFundPoolTransactions(currency);
     $$("#fund-pool-month-rows tr").forEach(row => row.classList.toggle("selected", row.cells[0]?.textContent === month));
   }
+  function formatAmount(value) {
+    if (value === null || value === undefined || String(value).trim() === "") return "—";
+    const amount = Number(String(value).replace(/,/g, ""));
+    return Number.isFinite(amount)
+      ? new Intl.NumberFormat("en-US", { useGrouping: true, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)
+      : String(value);
+  }
   function formatPoolAmount(value, currency) {
-    const amount = Number(value);
+    const amount = Number(String(value ?? "").replace(/,/g, ""));
     const formatted = Number.isFinite(amount)
-      ? new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount)
+      ? formatAmount(amount)
       : "0.00";
     return `${formatted} ${currency || ""}`.trim();
   }
@@ -758,10 +864,9 @@
   }
 
   function bind() {
-    try {
-      $("#person-name").value = localStorage.getItem("financial-track.person-name") || "";
-      $("#person-exclude").value = localStorage.getItem("financial-track.person-exclude") || "";
-    } catch (_error) { /* Browser storage may be disabled; search remains available. */ }
+    const today = new Date();
+    $("#bank-balances-date").value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    $("#bank-balances-form").addEventListener("submit", loadBankBalances);
     $$("[data-page]").forEach(button => button.addEventListener("click", () => showPage(button.dataset.page)));
     $("#browse-workflows").addEventListener("click", () => $("#workflow-section").scrollIntoView({ behavior: "smooth" }));
     $("#workflow-search").addEventListener("input", event => renderHome(event.target.value));
@@ -812,14 +917,9 @@
     });
     $("#reload-config").addEventListener("click", reloadConfig);
     $("#person-search").addEventListener("click", () => loadPersonFunds());
+    $("#person-print").addEventListener("click", printPersonFunds);
     $("#person-name").addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); loadPersonFunds(); } });
-    $("#person-sort").addEventListener("change", () => { if ($("#person-name").value.trim()) loadPersonFunds(); });
-    $("#person-name").addEventListener("input", event => {
-      try { localStorage.setItem("financial-track.person-name", event.currentTarget.value); } catch (_error) { /* Optional persistence. */ }
-    });
-    $("#person-exclude").addEventListener("input", event => {
-      try { localStorage.setItem("financial-track.person-exclude", event.currentTarget.value); } catch (_error) { /* Optional persistence. */ }
-    });
+    $("#person-sort").addEventListener("change", () => { if ($("#person-name").value.trim()) loadPersonFunds($("#person-name").value, false); });
     $("#person-exclude").addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); loadPersonFunds(); } });
     $("#close-evidence").addEventListener("click", () => { $("#person-evidence").close(); $("#evidence-image").removeAttribute("src"); $("#evidence-pdf").removeAttribute("src"); });
     $("#clear-log").addEventListener("click", async () => {
@@ -840,6 +940,7 @@
   async function init() {
     if (!session) { toast("本地工作台会话无效，请从桌面控制窗重新启动。", true); return; }
     bind();
+    await restorePersonHistory();
     try {
       const result = await api("/api/workflows");
       state.workflows = result.workflows;

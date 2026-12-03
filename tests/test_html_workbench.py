@@ -54,6 +54,31 @@ class HtmlWorkbenchServerTests(unittest.TestCase):
         self.assertIn("2015-01-01", pool["description"])
         self.assertIn("池余额可正可负", pool["description"])
 
+    def test_bank_balances_api_date_validation_auth_and_data(self) -> None:
+        for path, authorized, code in [
+            ("/api/bank-balances?date=2026-01-02", False, 403),
+            ("/api/bank-balances?date=bad", True, 400),
+            ("/api/bank-balances?date=2026-01-02", True, 404),
+        ]:
+            with self.subTest(path=path, authorized=authorized), self.assertRaises(HTTPError) as error:
+                self._get_json(path, authorized=authorized)
+            self.assertEqual(error.exception.code, code)
+        folder = self.project_root / "normalized_data"
+        folder.mkdir()
+        (folder / "bank_transactions.jsonl").write_text(json.dumps({
+            "bank_key": "demo", "account_key": "sample", "posting_date": "2026-01-01",
+            "balance": "12.34",
+        }), encoding="utf-8")
+        result = self._get_json("/api/bank-balances?date=2026-01-02")
+        self.assertEqual(result["totals"][0]["balance"], "12.34")
+        self.assertEqual(result["rows"][0]["date"], "2026-01-01 00:00:00")
+        self.server.config["bank_balance_snapshot"] = {"account_rules": [
+            {"bank_key": "demo", "account_tail": "sample", "include_in_total": False},
+        ]}
+        result = self._get_json("/api/bank-balances?date=2026-01-02")
+        self.assertEqual(result["totals"], [])
+        self.assertEqual(result["rows"], [])
+
     def test_pool_workflow_has_a_dedicated_home_group(self) -> None:
         asset = Path(__file__).resolve().parents[1] / "flows/gui/workbench_assets/workbench.js"
         source = asset.read_text(encoding="utf-8")

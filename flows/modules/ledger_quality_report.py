@@ -4,6 +4,8 @@ from collections import Counter
 from decimal import Decimal
 from typing import Any
 
+from flows.modules.amount_display import format_amount
+
 from flows.modules.bank_transaction_schema import parse_decimal
 
 
@@ -59,7 +61,7 @@ def build_ledger_quality_report(entries: list[dict[str, Any]], stats: dict[str, 
         lines.append(
             "- "
             f"id={entry.get('ledger_entry_id')} date={entry.get('date')} "
-            f"type={entry.get('transaction_type')} amount={entry.get('amount')} "
+            f"type={entry.get('transaction_type')} amount={format_amount(entry.get('amount'))} "
             f"category={entry.get('category_lv1')}/{entry.get('category_lv2')}/{entry.get('category_lv3')} "
             f"confidence={entry.get('confidence')} reason={entry.get('classification_reason')} "
             f"source={entry.get('source_financial_transaction_id')}"
@@ -74,4 +76,4 @@ def _sum_amount(entries: Any) -> str:
         amount = parse_decimal(entry.get("amount"))
         if amount is not None:
             total += amount
-    return format(total.quantize(Decimal("0.01")), "f")
+    return format_amount(total)

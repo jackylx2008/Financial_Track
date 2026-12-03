@@ -19,6 +19,7 @@
         <button class="nav-button active" data-page="home">工作台</button>
         <button class="nav-button" data-page="config">全局配置</button>
         <button class="nav-button" data-page="person-funds">人员资金往来</button>
+        <button class="nav-button" data-page="bank-balances">日期银行余额</button>
       </nav>
       <div class="service-indicator"><span class="live-dot"></span><span>本机服务运行中</span></div>
     </header>
@@ -42,6 +43,15 @@
           <div class="section-heading"><div><p class="eyebrow">SELECT A WORKFLOW</p><h2>从这里开始</h2></div><label class="search-box"><span aria-hidden="true">⌕</span><input id="workflow-search" type="search" placeholder="查找工作流" aria-label="查找工作流"></label></div>
           <div id="workflow-groups" class="workflow-groups" aria-live="polite"></div>
           <div id="home-empty" class="empty-state" hidden>没有找到匹配的工作流，请换个关键词。</div>
+        </section>
+      </section>
+
+      <section id="bank-balances-page" class="page" hidden>
+        <div class="page-heading"><div><p class="eyebrow">BANK BALANCES</p><h1>日期银行余额</h1><p class="lead">按银行、账户和币种，显示截至所选日期 23:59:59 的最后一条归一化银行记录；当天无交易时沿用之前的记录。同一账户的不同币种分别显示，记录日期可能不同。</p></div></div>
+        <section class="panel">
+          <form id="bank-balances-form" class="form-actions"><label class="field">查询日期<input id="bank-balances-date" type="date" required></label><button id="bank-balances-query" class="button primary" type="submit">查询余额</button></form>
+          <p id="bank-balances-status" role="status">请选择日期后查询。</p>
+          <div class="person-table-wrap"><table class="person-table bank-balances-table"><colgroup><col class="bank-col"><col class="account-col"><col class="currency-col"><col class="balance-col"><col class="date-col"><col class="amount-col"><col class="summary-col"></colgroup><thead><tr><th>银行</th><th>账户</th><th>币种</th><th>余额</th><th>记录日期时间</th><th>交易金额</th><th>摘要</th></tr></thead><tbody id="bank-balances-rows"></tbody><tfoot id="bank-balances-totals"></tfoot></table></div>
         </section>
       </section>
 
@@ -100,7 +110,7 @@
 
       <section id="person-funds-page" class="page" hidden>
         <div class="page-heading"><div><p class="eyebrow">PERSON TO PERSON</p><h1>人员资金往来</h1><p class="lead">按账本中的对应人员筛选往来记录；定位 PDF 时显示对应页，并生成遮蔽其他文字的页面截图。</p></div></div>
-        <section class="panel"><div class="person-filter"><label for="person-name">人员名称</label><input id="person-name" type="search" placeholder="输入姓名或账号后四位；用分号分隔多个关键词"><label for="person-exclude">排除关键词</label><input id="person-exclude" type="search" placeholder="命中此字符的候选流水将排除"><button id="person-search" class="button primary" type="button">检索</button><label for="person-sort">时间排序</label><select id="person-sort"><option value="desc">降序（最新在前）</option><option value="asc">升序（最早在前）</option></select><span id="person-count" class="detail-label"></span></div>
+        <section class="panel"><div class="person-filter"><label for="person-name">人员名称</label><input id="person-name" type="search" list="person-name-history" autocomplete="off" placeholder="输入姓名或账号后四位；用分号分隔多个关键词"><label for="person-exclude">排除关键词</label><input id="person-exclude" type="search" list="person-exclude-history" autocomplete="off" placeholder="命中此字符的候选流水将排除"><datalist id="person-name-history"></datalist><datalist id="person-exclude-history"></datalist><button id="person-search" class="button primary" type="button">检索</button><label for="person-sort">时间排序</label><select id="person-sort"><option value="desc">降序（最新在前）</option><option value="asc">升序（最早在前）</option></select><span id="person-count" class="detail-label"></span><button id="person-print" class="button secondary" type="button" disabled>打印 PDF</button></div>
           <div class="person-table-wrap"><table class="person-table"><thead><tr><th>日期时间</th><th>人员</th><th>类型</th><th>金额</th><th>摘要</th><th>本方银行/账户 · 对方账号</th><th>定位位置</th></tr></thead><tbody id="person-funds-body"></tbody></table><p id="person-empty" class="empty-state" hidden>没有匹配流水。请输入姓名或对方账号后四位，多个关键词用分号分隔。</p></div></section>
         <dialog id="person-evidence" class="person-evidence"><div class="panel-heading"><div><h2 id="evidence-title">原始凭证</h2><p>截图已遮蔽未匹配的 PDF 条目信息。</p></div><button id="close-evidence" class="button secondary">关闭</button></div><div class="evidence-grid"><div><h3>定位截图</h3><img id="evidence-image" alt="已遮蔽其他流水的 PDF 页面截图"></div><div><h3>原始 PDF 页面</h3><iframe id="evidence-pdf" title="原始 PDF 页面"></iframe></div></div></dialog>
       </section>

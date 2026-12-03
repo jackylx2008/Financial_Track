@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from flows.modules.amount_display import format_amount
+
 
 def build_financial_transaction_report(
     *,
@@ -52,7 +54,7 @@ def build_financial_transaction_report(
     for link in review_links:
         lines.append(
             "- "
-            f"score={link.get('score')} amount={link.get('amount')} "
+            f"score={link.get('score')} amount={format_amount(link.get('amount'))} "
             f"platform={link.get('platform')} order_time={link.get('order_time')} "
             f"payment_time={link.get('payment_time')} evidence={','.join(link.get('evidence', []))}"
         )
