@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -53,6 +54,30 @@ class HtmlWorkbenchServerTests(unittest.TestCase):
         pool = next(item for item in workflows if item["key"] == "fund_pool")
         self.assertIn("2015-01-01", pool["description"])
         self.assertIn("池余额可正可负", pool["description"])
+
+    def test_review_api_opens_bank_payment_and_order_html_pages(self) -> None:
+        folder = self.project_root / "processed_data/normalization"
+        folder.mkdir(parents=True)
+        for key, filename in (
+            ("bank", "bank_transactions_full_review.html"),
+            ("payment", "payment_transactions_full_review.html"),
+            ("orders", "orders_full_review.html"),
+        ):
+            with self.subTest(key=key):
+                marker = f"demo-{key}-review"
+                (folder / filename).write_text(f"<html><body>{marker}</body></html>", encoding="utf-8")
+                request = Request(
+                    self.base_url.split("?", 1)[0] + "/api/review",
+                    data=json.dumps({"key": key}).encode("utf-8"),
+                    headers={"Authorization": f"Bearer {self.server.token}", "Content-Type": "application/json"},
+                )
+                with patch("webbrowser.open_new", return_value=True) as open_browser:
+                    with urlopen(request, timeout=3) as response:
+                        result = json.loads(response.read().decode("utf-8"))
+                self.assertEqual(result["opened"], "true")
+                open_browser.assert_called_once_with(result["url"])
+                with urlopen(result["url"], timeout=3) as response:
+                    self.assertIn(marker, response.read().decode("utf-8"))
 
     def test_bank_balances_api_date_validation_auth_and_data(self) -> None:
         for path, authorized, code in [

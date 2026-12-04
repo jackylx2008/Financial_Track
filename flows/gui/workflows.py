@@ -392,7 +392,7 @@ WORKFLOWS: tuple[WorkflowSpec, ...] = (
     WorkflowSpec(
         "fund_pool",
         "个人资金池",
-        "以 2015-01-01 当天银行账户余额合计作为初始池余额，按币种汇总后续现金流，池余额可正可负；本人账户互转不改变池余额，也不追踪池内现金流来自哪笔收入。",
+        "仅计算银行账户人民币（CNY），不纳入微信支付和支付宝，以 2015-01-01 银行账户余额合计作为初始池余额；当日无有效余额时向后取首条有效余额。池余额可正可负，本人账户互转不改变池余额，也不追踪池内现金流来自哪笔收入。",
         (
             FieldSpec("config", "配置文件", "file", "config.yaml", required=True),
             FieldSpec("normalized_dir", "Normalized 目录", "directory", "normalized_data"),

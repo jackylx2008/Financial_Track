@@ -24,7 +24,12 @@ def build_personal_fund_pool(
     partial_refund_max_difference: Decimal = Decimal("200"),
     partial_refund_max_difference_ratio: Decimal = Decimal("0.05"),
 ) -> dict[str, Any]:
-    """Build monthly currency pools from bank records, without attributing flows to sources."""
+    """Build the CNY pool from bank records, without attributing flows to sources."""
+    transactions = [
+        item for item in transactions
+        if str(item.get("currency") or "CNY") == "CNY"
+        and str(item.get("bank_key", "")) not in PAYMENT_ACCOUNT_KEYS
+    ]
     rows = [_review_row(item) for item in transactions]
     _mark_credit_card_refund_pairs(
         rows,
@@ -34,10 +39,14 @@ def build_personal_fund_pool(
     )
     by_id = {str(item.get("transaction_id", "")): item for item in transactions}
     internal_transfer_ids = _matched_internal_transfers(transactions)
+    dated_rows = sorted(
+        rows,
+        key=lambda row: (_transaction_date(row) or date.max, _transaction_datetime(row), row["id"]),
+    )
 
     initial_balances: dict[tuple[str, str], dict[str, Any]] = {}
     account_labels: dict[tuple[str, str], str] = {}
-    for row in rows:
+    for position, row in enumerate(dated_rows):
         transaction_date = _transaction_date(row)
         transaction = by_id.get(row["id"], {})
         currency = str(transaction.get("currency") or "CNY")
@@ -46,16 +55,20 @@ def build_personal_fund_pool(
             (currency, account_key),
             _account_label(row),
         )
-        if transaction_date != start_date:
+        if transaction_date is None or transaction_date < start_date:
             continue
         balance = _decimal(transaction.get("balance"))
         if balance is None:
             continue
-        timestamp = _transaction_datetime(row)
         key = (currency, account_key)
         previous = initial_balances.get(key)
-        if previous is None or timestamp >= previous["timestamp"]:
-            initial_balances[key] = {"balance": balance, "timestamp": timestamp}
+        # Keep the last start-day snapshot; otherwise use the first later valid balance.
+        if previous is None or transaction_date == start_date:
+            initial_balances[key] = {
+                "balance": balance,
+                "date": transaction_date,
+                "position": position,
+            }
 
     balances: dict[str, Decimal] = defaultdict(Decimal)
     accounts_by_currency: dict[str, set[str]] = defaultdict(set)
@@ -63,13 +76,9 @@ def build_personal_fund_pool(
         balances[currency] += item["balance"]
         accounts_by_currency[currency].add(account_key)
 
-    dated_rows = sorted(
-        rows,
-        key=lambda row: (_transaction_date(row) or date.max, _transaction_datetime(row), row["id"]),
-    )
     months: dict[str, dict[str, Any]] = {}
     transactions_out: list[dict[str, Any]] = []
-    for row in dated_rows:
+    for position, row in enumerate(dated_rows):
         transaction_date = _transaction_date(row)
         if transaction_date is None or transaction_date < start_date:
             continue
@@ -81,10 +90,10 @@ def build_personal_fund_pool(
         direction = str(transaction.get("direction") or "unknown")
         signed_amount = amount if direction == "inflow" else -amount if direction == "outflow" else Decimal(0)
         excluded_reason = ""
-        if str(transaction.get("bank_key", "")) in PAYMENT_ACCOUNT_KEYS:
-            excluded_reason = "非银行账户"
-        elif transaction_date == start_date:
+        if transaction_date == start_date:
             excluded_reason = "基准日余额已包含当日流水"
+        elif (currency, account_key) in initial_balances and position <= initial_balances[(currency, account_key)]["position"]:
+            excluded_reason = "起始余额已包含截至取值记录的流水"
         elif row.get("is_cancelled_refund"):
             excluded_reason = "等额退款对不计资金池流量"
         elif row["id"] in internal_transfer_ids:
@@ -198,7 +207,14 @@ def build_personal_fund_pool(
                         "account_key": account,
                         "account": account_labels.get((currency, account), account),
                         "balance": currency_start_balances.get(account, Decimal(0)),
-                        "balance_found_on_start_date": account in currency_start_balances,
+                        "balance_found_on_start_date": (
+                            (currency, account) in initial_balances
+                            and initial_balances[(currency, account)]["date"] == start_date
+                        ),
+                        "balance_record_date": (
+                            initial_balances[(currency, account)]["date"].isoformat()
+                            if (currency, account) in initial_balances else None
+                        ),
                     }
                     for account in sorted(accounts_by_currency[currency])
                 ],

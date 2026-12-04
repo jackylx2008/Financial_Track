@@ -19,7 +19,6 @@ def run(
     output_path = ctx.resolve_path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
     records = _read_jsonl(normalized_path / "bank_transactions.jsonl")
-    records.extend(_read_jsonl(normalized_path / "payment_transactions.jsonl"))
     review_config = ctx.config.get("bank_transaction_review", {})
     if not isinstance(review_config, dict):
         raise ValueError("bank_transaction_review 配置必须是 mapping")

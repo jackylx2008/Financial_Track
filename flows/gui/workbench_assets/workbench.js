@@ -465,37 +465,16 @@
   async function openFundPoolDashboard() {
     try {
       state.fundPoolReport = await api("/api/fund-pool");
-      state.fundPoolCurrency = state.fundPoolReport.currencies?.[0]?.currency || "";
+      state.fundPoolCurrency = "CNY";
       state.fundPoolTransactionPage = 1;
       renderFundPoolDashboard();
       showPage("fund_pool");
     } catch (error) { toast(error.message, true); }
   }
   function renderFundPoolDashboard() {
-    const currencies = state.fundPoolReport?.currencies || [];
-    const tabs = $("#fund-pool-currencies");
-    tabs.replaceChildren();
+    const currencies = (state.fundPoolReport?.currencies || []).filter(item => item.currency === "CNY");
     $("#fund-pool-empty").hidden = currencies.length > 0;
     $("#fund-pool-content").hidden = currencies.length === 0;
-    currencies.forEach(item => {
-      const tab = document.createElement("button");
-      tab.type = "button";
-      tab.className = `button ${item.currency === state.fundPoolCurrency ? "primary" : "secondary"}`;
-      tab.setAttribute("role", "tab");
-      tab.setAttribute("aria-selected", String(item.currency === state.fundPoolCurrency));
-      tab.textContent = item.currency;
-      tab.addEventListener("click", () => {
-        state.fundPoolCurrency = item.currency;
-        state.fundPoolTransactionPage = 1;
-        state.fundPoolRangeStart = 0;
-        state.fundPoolRangeEnd = (item.daily_balances || []).length - 1;
-        $("#fund-pool-month-filter").value = "";
-        $("#fund-pool-inclusion-filter").value = "";
-        $("#fund-pool-search").value = "";
-        renderFundPoolDashboard();
-      });
-      tabs.append(tab);
-    });
     const selected = currencies.find(item => item.currency === state.fundPoolCurrency);
     if (!selected) return;
     renderFundPoolKpis(selected);
@@ -704,7 +683,8 @@
       const name = document.createElement("span"); name.textContent = item.account || item.account_key || "银行账户";
       const balance = document.createElement("strong"); balance.textContent = formatPoolAmount(item.balance, currencyData.currency);
       const status = document.createElement("small");
-      status.textContent = item.balance_found_on_start_date ? "基准日余额" : "缺少记录，按 0 计";
+      status.textContent = item.balance_found_on_start_date ? "基准日余额"
+        : item.balance_record_date ? `取自 ${item.balance_record_date} 首条有效余额` : "无后续有效余额，按 0 计";
       row.append(name, balance, status); root.append(row);
     });
   }

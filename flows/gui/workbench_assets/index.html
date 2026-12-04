@@ -78,8 +78,8 @@
 
       <section id="fund-pool-page" class="page fund-pool-page" hidden>
         <div class="breadcrumb"><button class="text-button" data-page="home">工作台</button><span>/</span><button class="text-button" data-page="workflow">个人资金池任务</button><span>/</span><span>资金池看板</span></div>
-        <div class="page-heading fund-pool-heading"><div><p class="eyebrow">PERSONAL FUND POOL</p><h1>个人资金池看板</h1><p class="lead">按币种查看资金池余额和月度现金流；账户互转不改变池余额，池内流水不做收入来源归属。</p></div><button type="button" class="button secondary" data-page="workflow">返回资金池任务</button></div>
-        <div id="fund-pool-currencies" class="fund-pool-currencies" role="tablist" aria-label="选择币种"></div>
+        <div class="page-heading fund-pool-heading"><div><p class="eyebrow">PERSONAL FUND POOL</p><h1>个人资金池看板</h1><p class="lead">仅计算银行账户人民币（CNY）的资金池余额和月度现金流，不纳入微信支付和支付宝；账户互转不改变池余额，池内流水不做收入来源归属。</p></div><button type="button" class="button secondary" data-page="workflow">返回资金池任务</button></div>
+        <div id="fund-pool-currencies" class="fund-pool-currencies">人民币（CNY）</div>
         <div id="fund-pool-empty" class="panel fund-pool-empty" hidden>尚无个人资金池结果，请先运行个人资金池工作流。</div>
         <div id="fund-pool-content" hidden>
           <div id="fund-pool-kpis" class="fund-pool-kpis"></div>
@@ -91,7 +91,7 @@
           </section>
           <div class="fund-pool-lower-grid">
             <section class="panel fund-pool-month-panel"><div class="panel-heading"><div><h2>月度汇总</h2><p>点击月份可筛选下方逐笔明细。</p></div></div><div class="fund-pool-table-wrap"><table class="fund-pool-table"><thead><tr><th>月份</th><th>期初余额</th><th>流入</th><th>流出</th><th>净变化</th><th>期末余额</th><th>计入 / 排除</th></tr></thead><tbody id="fund-pool-month-rows"></tbody></table></div></section>
-            <section class="panel fund-pool-account-panel"><div class="panel-heading"><div><h2>基准日账户余额</h2><p>2015-01-01 缺少余额记录时按 0 计。</p></div></div><div id="fund-pool-account-balances" class="fund-pool-account-balances"></div></section>
+            <section class="panel fund-pool-account-panel"><div class="panel-heading"><div><h2>基准日账户余额</h2><p>基准日无有效余额时，向后取首条有效余额；后续仍无有效余额才按 0 计。余额已包含的流水不再重复累计。</p></div></div><div id="fund-pool-account-balances" class="fund-pool-account-balances"></div></section>
           </div>
           <section class="panel fund-pool-transactions-panel"><div class="panel-heading"><div><h2>逐笔资金流水</h2><p>保留所有流水，并标出是否计入资金池及对应原因。</p></div></div>
             <div class="fund-pool-filters"><label>月份<select id="fund-pool-month-filter"><option value="">全部月份</option></select></label><label>计入状态<select id="fund-pool-inclusion-filter"><option value="">全部流水</option><option value="included">计入资金池</option><option value="excluded">未计入资金池</option></select></label><label class="fund-pool-search">搜索摘要或账户<input id="fund-pool-search" type="search" placeholder="输入关键词"></label></div>
